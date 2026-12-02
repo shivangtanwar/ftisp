@@ -1,3 +1,4 @@
+import math
 import time
 from collections.abc import Callable
 
@@ -9,6 +10,7 @@ from ftisp.config import Config
 from ftisp.data.loaders import NORMAL, Dataset, load_unsw_nb15
 from ftisp.data.partition import partition
 from ftisp.eval.metrics import evaluate, outlier_scores
+from ftisp.fl import accountant
 from ftisp.fl.aggregation import make_aggregator
 from ftisp.fl.client import Client, TrainSettings
 from ftisp.fl.dp import privatize
@@ -16,6 +18,34 @@ from ftisp.fl.secure_agg import aggregate_masked, generate_keys, mask_update
 from ftisp.models.mlp import MLP
 
 RoundCallback = Callable[[dict], None]
+
+
+def _eps(rdp: np.ndarray, delta: float) -> float | None:
+    value = accountant.rdp_to_epsilon(rdp, delta)[0]
+    return value if math.isfinite(value) else None  # None, not inf: JSON has no infinity
+
+
+def _dp_ledger(cfg: Config, clients: list[Client], settings: TrainSettings) -> dict:
+    """Per honest client: Poisson rate, DP-SGD steps per round, and RDP spent per round."""
+    honest = [c for c in clients if not c.malicious]
+    schedule = [
+        accountant.dpsgd_schedule(c.n_members, settings.batch_size, settings.epochs)
+        for c in honest
+    ]
+    return {
+        "mode": "sample",
+        "delta": cfg.dp_delta,
+        "clip": cfg.dp_sample_clip,
+        "noise_multiplier": cfg.dp_sample_sigma,
+        "neighbouring": "add/remove one record of one organization",
+        "clients": [c.cid for c in honest],
+        "q": [q for q, _ in schedule],
+        "steps_per_round": [steps for _, steps in schedule],
+        "rdp_per_round": [
+            steps * accountant.rdp_subsampled_gaussian(q, cfg.dp_sample_sigma)
+            for q, steps in schedule
+        ],
+    }
 
 
 def _rng(cfg: Config, stream: int) -> np.random.Generator:
@@ -79,12 +109,18 @@ def run_federation(
             "secure aggregation hides individual updates from the server, so it cannot be "
             "combined with median/trimmed-mean/Krum, which need to compare updates"
         )
+    if cfg.dp_mode not in ("update", "sample"):
+        raise ValueError(f"unknown dp_mode: {cfg.dp_mode} (expected 'update' or 'sample')")
     data = data or load_unsw_nb15(cfg.data_dir)
     clients = build_clients(cfg, data)
     model = MLP([data.n_features, *cfg.hidden, data.n_classes])
     theta = model.init(_rng(cfg, 1))
     aggregate = make_aggregator(cfg.aggregator, cfg.trim_beta, cfg.krum_f)
-    settings = TrainSettings(cfg.local_epochs, cfg.lr, cfg.batch_size)
+    per_sample = cfg.dp_mode == "sample"
+    settings = TrainSettings(
+        cfg.local_epochs, cfg.lr, cfg.batch_size, per_sample_dp=per_sample,
+        dp_clip=cfg.dp_sample_clip, dp_sigma=cfg.dp_sample_sigma,
+    )
     client_rngs = [_rng(cfg, 100 + c.cid) for c in clients]
     weights = np.array(
         [
@@ -107,7 +143,9 @@ def run_federation(
             data.y_test[attack_flows],
         )
 
-    dp_active = cfg.dp_sigma > 0 or cfg.clip_norm > 0
+    # In "sample" mode DP-SGD replaces update-level clipping and noise.
+    dp_active = not per_sample and (cfg.dp_sigma > 0 or cfg.clip_norm > 0)
+    ledger = _dp_ledger(cfg, clients, settings) if per_sample else None
     if cfg.secure_agg:
         keys = [generate_keys(c.cid) for c in clients]
         publics = [k.public for k in keys]
@@ -121,6 +159,8 @@ def run_federation(
         ],
         "history": [],
     }
+    if ledger:
+        result["dp_accounting"] = {k: v for k, v in ledger.items() if k != "rdp_per_round"}
     if on_start:
         on_start({k: v for k, v in result.items() if k != "history"})
 
@@ -183,6 +223,13 @@ def run_federation(
             ],
             "seconds": round(time.perf_counter() - start, 3),
         }
+        if ledger:
+            # Cumulative record-level epsilon of the least-protected honest organization.
+            eps = [_eps(r * rdp, cfg.dp_delta) for rdp in ledger["rdp_per_round"]]
+            record["dp_epsilon"] = max(
+                eps, key=lambda e: math.inf if e is None else e, default=None
+            )
+            result["dp_accounting"]["epsilon"] = eps
         result["history"].append(record)
         if on_round:
             on_round(record)

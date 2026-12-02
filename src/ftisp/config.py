@@ -43,6 +43,12 @@ class Config:
     clip_norm: float = 1.0
     dp_sigma: float = 0.0
     secure_agg: bool = False
+    # "update": clip + noise the whole update (organization-level, above). "sample": per-record
+    # DP-SGD with Poisson sampling and an RDP accountant; the update-level knobs are then unused.
+    dp_mode: str = "update"
+    dp_sample_clip: float = 3.0  # median per-example gradient norm is ~8 at init, ~2 trained
+    dp_sample_sigma: float = 0.0
+    dp_delta: float = 1e-5
 
     def to_dict(self) -> dict:
         d = asdict(self)

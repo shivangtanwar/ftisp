@@ -84,6 +84,60 @@ class MLP:
             flat.append(gb)
         return loss, np.concatenate(flat).astype(np.float32)
 
+    # --- per-example gradients, for DP-SGD -------------------------------------------------
+    # The gradient of example n's loss w.r.t. layer i is an outer product a_n (x) d_n (weights)
+    # plus d_n (bias), where a_n is the layer input and d_n the back-propagated error. These
+    # helpers are vectorised over the batch; nothing loops over examples.
+
+    def _per_example_factors(
+        self, theta: np.ndarray, X: np.ndarray, y: np.ndarray
+    ) -> list[tuple[np.ndarray, np.ndarray]]:
+        """(a, d) per layer, first layer first: per-example dL_n/dW = a[n] outer d[n]."""
+        layers = self._layers(theta)
+        acts = [X.astype(np.float64)]
+        for W, b in layers[:-1]:
+            acts.append(np.maximum(acts[-1] @ W + b, 0.0))
+            np.clip(acts[-1], -1e12, 1e12, out=acts[-1])
+        W, b = layers[-1]
+        delta = _softmax(acts[-1] @ W + b)
+        delta[np.arange(len(y)), y] -= 1.0  # not divided by n: each row is one example's loss
+        factors = []
+        for i in range(len(layers) - 1, -1, -1):
+            factors.append((acts[i], delta))
+            if i > 0:
+                delta = (delta @ layers[i][0].T) * (acts[i] > 0)
+        return factors[::-1]
+
+    def per_example_grads(self, theta: np.ndarray, X: np.ndarray, y: np.ndarray) -> np.ndarray:
+        """(n, n_params) matrix of per-example gradients, in the flat parameter layout."""
+        flat = []
+        for a, d in self._per_example_factors(theta, X, y):
+            flat.append(np.einsum("ni,no->nio", a, d).reshape(len(y), -1))
+            flat.append(d)
+        return np.concatenate(flat, axis=1)
+
+    def clipped_grad_sum(
+        self, theta: np.ndarray, X: np.ndarray, y: np.ndarray, max_norm: float
+    ) -> np.ndarray:
+        """Sum over the batch of per-example gradients, each clipped to L2 norm `max_norm`.
+
+        Equal to clipping the rows of `per_example_grads` and summing, but never materialises
+        that matrix: ||a (x) d||^2 = ||a||^2 ||d||^2, so per-example norms come from the
+        factors, and the clipped sum is a reweighted ordinary backward pass.
+        """
+        factors = self._per_example_factors(theta, X, y)
+        sq = np.zeros(len(y))
+        for a, d in factors:
+            dd = (d * d).sum(axis=1)
+            sq += (a * a).sum(axis=1) * dd + dd
+        scale = np.minimum(1.0, max_norm / np.maximum(np.sqrt(sq), 1e-12))
+        flat = []
+        for a, d in factors:
+            ds = d * scale[:, None]
+            flat.append((a.T @ ds).ravel())
+            flat.append(ds.sum(axis=0))
+        return np.concatenate(flat)
+
 
 def sgd_train(
     model: MLP,

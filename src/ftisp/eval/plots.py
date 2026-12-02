@@ -367,3 +367,48 @@ def plot_sybil(concentrations: dict[str, dict], path: Path) -> None:
     ax.set_title("Two attacks that concentration measures see differently",
                  loc="left", fontsize=11, color=INK, pad=10)
     _save(fig, path)
+
+
+def plot_dp_epsilon(settings: dict[str, dict], path: Path) -> None:
+    """Utility and membership leakage against the formal record-level epsilon of DP-SGD.
+
+    `settings` maps a setting name to {"eps": [...], "accuracy": [...], "auc": [...],
+    "ref_accuracy": float, "ref_auc": float}. Colour follows the setting in both panels. The
+    epsilon axis is logarithmic; the non-private value (epsilon = infinity) is a dashed line.
+    """
+    fig, axes = _figure(ncols=2, width=11.0, height=4.0)
+    palette = [AGG_COLORS["fedavg"], AGG_COLORS["krum"], AGG_COLORS["trimmed_mean"]]
+    handles, labels = [], []
+    for i, (name, s) in enumerate(settings.items()):
+        color = palette[i % len(palette)]
+        for ax, key in ((axes[0], "accuracy"), (axes[1], "auc")):
+            ax.plot(s["eps"], s[key], color=color, linewidth=2, solid_capstyle="round")
+            ax.plot(s["eps"], s[key], "o", color=color, markersize=8, markeredgecolor=SURFACE,
+                    markeredgewidth=2, zorder=3, clip_on=False)
+            if s.get(f"ref_{key}") is not None:
+                ax.axhline(s[f"ref_{key}"], color=color, linewidth=1.2, linestyle=(0, (4, 3)))
+        handles.append(plt.Line2D([], [], color=color, linewidth=2))
+        labels.append(name)
+    for ax in axes:
+        ax.set_xscale("log")
+        ax.set_xticks([1, 2, 3, 5, 8])
+        ax.set_xticklabels(["1", "2", "3", "5", "8"])
+        ax.minorticks_off()
+        ax.set_xlabel("Record-level epsilon (delta = 1e-5); lower is more private")
+    axes[0].set_ylim(0, 1.0)
+    axes[0].set_yticks([0, 0.25, 0.5, 0.75, 1.0])
+    axes[0].set_yticklabels(["0%", "25%", "50%", "75%", "100%"])
+    axes[0].set_ylabel("Test accuracy")
+    axes[0].set_title("Utility under DP-SGD", loc="left", fontsize=11, color=INK, pad=10)
+    axes[1].set_ylim(0.4, 0.7)
+    axes[1].set_yticks([0.4, 0.5, 0.6, 0.7])
+    axes[1].axhline(0.5, color=AXIS, linewidth=1)
+    axes[1].set_ylabel("Membership inference AUC")
+    axes[1].set_title("Membership leakage under DP-SGD", loc="left", fontsize=11, color=INK,
+                      pad=10)
+    handles.append(plt.Line2D([], [], color=MUTED, linewidth=1.2, linestyle=(0, (4, 3))))
+    labels.append("dashed: same setting without DP")
+    fig.legend(handles, labels, loc="upper center", ncol=len(labels), frameon=False, fontsize=9,
+               labelcolor=INK_2, bbox_to_anchor=(0.5, 1.08))
+    fig.tight_layout(w_pad=6)
+    _save(fig, path)
