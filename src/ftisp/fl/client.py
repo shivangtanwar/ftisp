@@ -2,6 +2,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ftisp.fl.accountant import dpsgd_schedule
+from ftisp.fl.dp import dp_sgd_train
 from ftisp.models.mlp import MLP, sgd_train
 
 
@@ -10,6 +12,10 @@ class TrainSettings:
     epochs: int
     lr: float
     batch_size: int
+    # Per-sample DP-SGD (dp_mode="sample"); off by default, which is plain minibatch SGD.
+    per_sample_dp: bool = False
+    dp_clip: float = 1.0
+    dp_sigma: float = 0.0
 
 
 @dataclass
@@ -50,6 +56,13 @@ class Client:
         round_no: int,
     ) -> np.ndarray:
         X, y = self.members()
+        # DP is a client-side measure: an attacker simply does not apply it.
+        if settings.per_sample_dp and not self.malicious:
+            q, steps = dpsgd_schedule(len(y), settings.batch_size, settings.epochs)
+            trained = dp_sgd_train(
+                model, theta, X, y, steps, q, settings.lr, settings.dp_clip, settings.dp_sigma, rng
+            )
+            return trained - theta
         trained = sgd_train(
             model, theta, X, y, settings.epochs, settings.lr, settings.batch_size, rng
         )
