@@ -464,6 +464,7 @@ def plot_mean_timeline(series: dict[str, list[list[float]]], start: int, title: 
     ax.legend(handles, labels, loc="upper left", bbox_to_anchor=(0.0, -0.16), ncol=len(labels),
               frameon=False, fontsize=8.5, labelcolor=INK_2, handlelength=1.6, columnspacing=1.2)
     fig.tight_layout()
+    _save(fig, path)
 
 
 def plot_dp_epsilon(settings: dict[str, dict], path: Path) -> None:
