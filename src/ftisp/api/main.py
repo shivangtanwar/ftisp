@@ -5,7 +5,7 @@ import threading
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Literal
+from typing import Literal, get_args
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
@@ -22,7 +22,9 @@ log = logging.getLogger("ftisp.api")
 
 
 class RunRequest(BaseModel):
-    aggregator: Literal["fedavg", "median", "trimmed_mean", "krum", "multi_krum"] = "fedavg"
+    aggregator: Literal[
+        "fedavg", "median", "trimmed_mean", "krum", "multi_krum", "feature_clip", "flame", "foolsgold"
+    ] = "fedavg"
     privacy: Literal["none", "dp", "secure"] = "none"
     dp_sigma: float = Field(0.2, ge=0, le=2)
     partition: Literal["iid", "dirichlet"] = "dirichlet"
@@ -90,9 +92,14 @@ async def index() -> FileResponse:
 async def presets() -> dict:
     """Every scenario file, with its label, so the dropdown is driven by the configs on disk."""
     fields = set(RunRequest.model_fields) - {"pace"}
+    # Report-only baselines (scenario files exist so the experiments can run them) stay out of the
+    # dropdown: the API would reject their aggregator.
+    allowed = set(get_args(RunRequest.model_fields["aggregator"].annotation))
     out = {}
     for name in list_scenarios():
         scenario = load_scenario(name)
+        if scenario.aggregator not in allowed:
+            continue
         out[name] = {
             "label": scenario.label or name.replace("_", " ").title(),
             "values": {k: v for k, v in scenario.to_dict().items() if k in fields},

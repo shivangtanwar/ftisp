@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import numpy as np
+
 import matplotlib
 
 matplotlib.use("Agg")
@@ -25,6 +27,12 @@ AGG_COLORS = {
     "trimmed_mean": "#1baf7a",
     "krum": "#eda100",
     "multi_krum": "#e87ba4",
+    "feature_clip": "#6f8f1e",
+    # Report-only baselines that failed: drawn as context, not as a ninth and tenth hue.
+    "norm_clip": MUTED,
+    "collusion": MUTED,
+    "flame": "#0f9fb0",
+    "foolsgold": "#7c4ddb",
 }
 AGG_LABELS = {
     "fedavg": "FedAvg",
@@ -32,6 +40,11 @@ AGG_LABELS = {
     "trimmed_mean": "Trimmed mean",
     "krum": "Krum",
     "multi_krum": "Multi-Krum",
+    "norm_clip": "Norm clipping",
+    "flame": "FLAME",
+    "foolsgold": "FoolsGold",
+    "collusion": "Collusion filter",
+    "feature_clip": "Feature clipping",
 }
 BLUE_RAMP = ["#cde2fb", "#9ec5f4", "#6da7ec", "#3987e5", "#256abf", "#184f95", "#0d366b"]
 
@@ -371,4 +384,84 @@ def plot_sybil(concentrations: dict[str, dict], path: Path) -> None:
     ax.set_xlabel("Largest share of the federation's influence held by one party")
     ax.set_title("Two attacks that concentration measures see differently",
                  loc="left", fontsize=11, color=INK, pad=10)
+    _save(fig, path)
+
+
+def plot_seed_spread(
+    panels: list[tuple[str, dict[str, list[float]]]],
+    order: list[str],
+    path: Path,
+    note: str = "",
+) -> None:
+    """One row per aggregator, one panel per metric: every seed as a dot, the mean as a bar tick.
+
+    Showing each seed, not just a mean, is the point. It lets a reader see at a glance whether two
+    defenses actually differ or only differ on one lucky seed.
+    """
+    fig, axes = _figure(ncols=len(panels), width=4.6 * len(panels) + 1.2,
+                        height=0.42 * len(order) + 1.3)
+    ys = np.arange(len(order))[::-1]
+    for ax, (title, values) in zip(axes, panels):
+        ax.grid(axis="y", visible=False)
+        ax.grid(axis="x", color=GRID, linewidth=0.8)
+        for y, agg in zip(ys, order):
+            v = np.asarray(values.get(agg, []), dtype=float)
+            if not len(v):
+                continue
+            color = AGG_COLORS[agg]
+            ax.plot([v.min(), v.max()], [y, y], color=color, linewidth=2, alpha=0.35,
+                    solid_capstyle="round")
+            ax.plot(v, np.full(len(v), y), "o", color=color, markersize=6,
+                    markeredgecolor=SURFACE, markeredgewidth=1.5, alpha=0.9, zorder=3)
+            mean = float(v.mean())
+            ax.plot([mean, mean], [y - 0.28, y + 0.28], color=INK, linewidth=2.2,
+                    solid_capstyle="round", zorder=4)
+            spread = f" ±{v.std(ddof=1):.0%}" if len(v) > 1 else ""
+            ax.annotate(f"{mean:.0%}{spread}", xy=(1, y), xycoords=("axes fraction", "data"),
+                        xytext=(6, 0), textcoords="offset points", va="center", fontsize=8.5,
+                        color=INK_2)
+        ax.set_xlim(-0.02, 1.02)
+        ax.set_xticks([0, 0.25, 0.5, 0.75, 1.0])
+        ax.set_xticklabels(["0%", "25%", "50%", "75%", "100%"])
+        ax.set_ylim(-0.6, len(order) - 0.4)
+        ax.set_yticks(ys)
+        ax.set_yticklabels([AGG_LABELS[a] for a in order] if ax is axes[0] else [])
+        ax.tick_params(axis="y", colors=INK_2, labelsize=9.5)
+        ax.set_title(title, loc="left", fontsize=11, color=INK, pad=10)
+    if note:
+        fig.text(0.01, -0.02, note, fontsize=8, color=MUTED, ha="left", va="top")
+    fig.tight_layout(w_pad=5.5)
+    _save(fig, path)
+
+
+def plot_mean_timeline(series: dict[str, list[list[float]]], start: int, title: str,
+                       marker_label: str, path: Path) -> None:
+    """Per-round mean over seeds, one line per aggregator, with the seed range as a light band."""
+    fig, axes = _figure(width=8.6, height=4.4)
+    ax = axes[0]
+    ends = []
+    for agg, runs in series.items():
+        if not runs:
+            continue
+        arr = np.asarray(runs, dtype=float)
+        rounds = np.arange(1, arr.shape[1] + 1)
+        mean = arr.mean(axis=0)
+        color = AGG_COLORS[agg]
+        ax.fill_between(rounds, arr.min(axis=0), arr.max(axis=0), color=color, alpha=0.10,
+                        linewidth=0)
+        _line(ax, list(rounds), list(mean), color)
+        ends.append((float(mean[-1]), f"{AGG_LABELS[agg]} {mean[-1]:.0%}"))
+    ax.axvline(start - 0.5, color=MUTED, linewidth=1)
+    ax.annotate(marker_label, xy=(start - 0.5, 1.0), xytext=(-5, -2), textcoords="offset points",
+                ha="right", va="top", fontsize=8, color=MUTED)
+    _pct_axis(ax)
+    ax.set_xlim(1, max(len(r[0]) for r in series.values() if r))
+    ax.set_xlabel("Round")
+    ax.set_title(title, loc="left", fontsize=11, color=INK, pad=10)
+    _end_labels(ax, ends, 1.0)
+    handles = [plt.Line2D([], [], color=AGG_COLORS[a], linewidth=2) for a in series if series[a]]
+    labels = [AGG_LABELS[a] for a in series if series[a]]
+    ax.legend(handles, labels, loc="upper left", bbox_to_anchor=(0.0, -0.16), ncol=len(labels),
+              frameon=False, fontsize=8.5, labelcolor=INK_2, handlelength=1.6, columnspacing=1.2)
+    fig.tight_layout()
     _save(fig, path)

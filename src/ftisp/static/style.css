@@ -13,6 +13,9 @@
   --agg-trimmed_mean: #1baf7a;
   --agg-krum: #eda100;
   --agg-multi_krum: #e87ba4;
+  --agg-feature_clip: #6f8f1e;
+  --agg-flame: #0f9fb0;
+  --agg-foolsgold: #7c4ddb;
   --magnitude: #898781;
   --status-good: #0ca30c;
   --status-critical: #d03b3b;
@@ -34,6 +37,9 @@
     --agg-trimmed_mean: #199e70;
     --agg-krum: #c98500;
     --agg-multi_krum: #d55181;
+    --agg-feature_clip: #7d9c25;
+    --agg-flame: #1aa3b3;
+    --agg-foolsgold: #9b74ec;
     --accent: #3987e5;
   }
 }

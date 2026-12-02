@@ -1,0 +1,9 @@
+label: "Backdoor vs Server norm clipping"
+partition: dirichlet
+alpha: 0.5
+aggregator: norm_clip
+attack: backdoor
+n_malicious: 3
+boost: 1.0
+poison_rate: 0.5
+attack_start_round: 10

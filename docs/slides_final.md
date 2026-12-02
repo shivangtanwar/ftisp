@@ -228,7 +228,7 @@ protocol-deviating; no majority collusion.
 - Server is honest-but-curious only.
 - No formal ε accounting.
 - Clients are simulated in one process — logical isolation, not OS or network isolation.
-- Backdoor and gradient-inversion attacks are in the taxonomy but not implemented.
+- Gradient inversion is demonstrated at single-record scale, not from a full federated update.
 - Krum's clean accuracy is lower; Multi-Krum recovers most but not all of it.
 - No rate limiting or per-user identity on the deployed dashboard.
 

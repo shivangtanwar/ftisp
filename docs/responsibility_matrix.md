@@ -32,6 +32,10 @@
 | Report & documentation | A | C | **R** | C | C |
 | Live demo (build & run) | **A/R** | C | R | C | C |
 | Presentation | **A/R** | R | R | R | R |
+| *End-term:* backdoor defense (FoolsGold, norm clipping, FLAME) | **A/R** | C | I | C | **R** |
+| *End-term:* multi-seed evaluation & statistics | **A/R** | **R** | I | I | C |
+| *End-term:* formal DP accounting & DP-SGD | **A/R** | I | I | C | **R** |
+| *End-term:* multi-host federation (mTLS, enforced identity) | **A/R** | I | C | C | I |
 
 ## Ownership and viva focus
 

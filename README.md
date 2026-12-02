@@ -36,10 +36,19 @@ curious server can infer private information from updates.
 
 ## Status
 
-All planned mechanisms are implemented and measured: data pipeline, federated loop, poisoning
-attack, four robust aggregators, differential privacy, membership inference and secure
-aggregation, plus the live dashboard. Remaining: report, final deck and the stretch attacks
-(backdoor, gradient leakage). See [`docs/timeline.md`](docs/timeline.md).
+**Mid-term (14 Oct):** six attacks (label-flip poisoning, backdoor, membership inference,
+gradient inversion, weight inflation, Sybil), robust aggregation, differential privacy, secure
+aggregation, an Ed25519 identity layer, the live dashboard, report and decks.
+
+**End-term:** the report's §9 commitments, delivered and measured —
+
+- **A backdoor defense.** FoolsGold (similarity-based, Fung et al. 2020), with server-side norm
+  clipping and FLAME-style clustering as baselines. See [`results/seeds.md`](results/seeds.md).
+- **Statistical rigour.** Every experiment re-run over five seeds and reported as mean ± standard
+  deviation, with paired comparisons between defenses.
+- **Formal DP accounting.** A Rényi-DP accountant giving a real ε, and a per-sample DP-SGD mode.
+- **A real multi-process federation.** Organizations as separate processes over mutual TLS, with
+  Ed25519 signatures enforced on the wire.
 
 ## Layout
 
@@ -69,7 +78,10 @@ python scripts/run_backdoor.py                            # backdoor attack -> r
 python scripts/run_privacy.py                             # membership inference + DP -> results/
 python scripts/run_dlg.py                                 # gradient inversion -> results/
 python scripts/run_sybil.py                               # Sybil + weight inflation -> results/
-python scripts/build_deck.py                              # render the slide deck -> docs/deck.html
+python scripts/run_seeds.py                               # every experiment over 5 seeds -> results/seeds/
+python scripts/summarize_seeds.py                         # mean ± std tables and figures -> results/seeds.md
+python scripts/build_deck.py                              # full documentation deck -> docs/deck.html
+python scripts/build_presentation.py                      # the 10-slide deck you present -> docs/presentation.html
 python scripts/run_dashboard.py                           # live dashboard on :8000
 pytest -q                                                 # unit tests
 ```

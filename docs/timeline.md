@@ -1,6 +1,6 @@
 # Project Timeline — FTISP
 
-**Start:** Mon 12 Oct 2026 · **Mid-term evaluation (A1):** Wed 14 Oct 2026 · **Final presentation:** week of 9–13 Nov 2026 (date TBC)
+**Start:** Mon 12 Oct 2026 · **Mid-term evaluation (A1):** Wed 14 Oct 2026 · **End-term evaluation:** Dec 2026
 
 ## Phases
 
@@ -13,6 +13,7 @@
 | **4. Defenses** | 29 Oct–4 Nov | Median, trimmed-mean, Krum; DP (clip + noise); secure aggregation (X25519 + masking) | Robustness curve vs malicious fraction; DP trade-off curve; secure-agg correctness tests |
 | **5. Dashboard & report** | 5–9 Nov | FastAPI + WebSocket + Chart.js dashboard; full experiment run; report | Live demo; all result figures; draft report |
 | **6. Final prep** | 10–12 Nov | Slides, demo script, rehearsal, buffer | Final presentation |
+| **7. End-term extensions** | after mid-term → Dec | Deliver the report's §9 commitments: a backdoor defense, statistical rigour over seeds, formal DP accounting, a real multi-host federation | Each item implemented, tested and measured; report, deck and dashboard updated |
 
 ## Gantt
 
@@ -45,12 +46,19 @@ gantt
 | M4 | All defenses implemented and evaluated | 4 Nov |
 | M5 | Dashboard live; all experiments reproducible from one command | 9 Nov |
 | M6 | Final presentation | week of 9–13 Nov |
+| M7 | End-term: §9 commitments delivered and measured | Dec |
 
 ## Status
 
-Phases 0–5 are implemented and measured (poisoning, robust aggregation, DP, membership inference,
-secure aggregation, dashboard). What remains is the report, the final deck, and the stretch
-attacks. Figures and numbers: [`../results/README.md`](../results/README.md).
+Phases 0–6 were complete at the mid-term: poisoning, backdoor, membership inference, gradient
+inversion, weight inflation and Sybil attacks; robust aggregation, DP, secure aggregation and the
+Ed25519 identity layer; the dashboard (deployed at sad.shivang.me), report and decks.
+
+Phase 7 is the end-term work: the backdoor defense (FoolsGold, with norm clipping and FLAME as
+baselines), every experiment re-run over five seeds with mean ± standard deviation, formal
+differential-privacy accounting with a per-sample DP-SGD mode, and the federation run as separate
+processes over mutual TLS. Figures and numbers: [`../results/README.md`](../results/README.md) and
+[`../results/seeds.md`](../results/seeds.md).
 
 ## Scope control
 

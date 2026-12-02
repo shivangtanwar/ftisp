@@ -36,6 +36,7 @@ docs/*.docx
 results/*
 !results/.gitkeep
 !results/README.md
+!results/seeds.md
 
 # OS / editor
 .DS_Store
@@ -50,3 +51,6 @@ Thumbs.db
 
 # Generated presentation (reproducible from scripts/build_presentation.py)
 docs/presentation.html
+
+# Claude Code agent worktrees
+.claude/

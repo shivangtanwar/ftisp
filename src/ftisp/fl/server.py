@@ -83,7 +83,7 @@ def run_federation(
     clients = build_clients(cfg, data)
     model = MLP([data.n_features, *cfg.hidden, data.n_classes])
     theta = model.init(_rng(cfg, 1))
-    aggregate = make_aggregator(cfg.aggregator, cfg.trim_beta, cfg.krum_f)
+    aggregate = make_aggregator(cfg.aggregator, cfg.trim_beta, cfg.krum_f, shapes=model.shapes)
     settings = TrainSettings(cfg.local_epochs, cfg.lr, cfg.batch_size)
     client_rngs = [_rng(cfg, 100 + c.cid) for c in clients]
     weights = np.array(

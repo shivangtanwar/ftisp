@@ -1,7 +1,7 @@
 "use strict";
 
-const AGGREGATORS = ["fedavg", "median", "trimmed_mean", "krum", "multi_krum"];
-const AGG_LABELS = { fedavg: "FedAvg", median: "Median", trimmed_mean: "Trimmed mean", krum: "Krum", multi_krum: "Multi-Krum" };
+const AGGREGATORS = ["fedavg", "median", "trimmed_mean", "krum", "multi_krum", "feature_clip", "flame", "foolsgold"];
+const AGG_LABELS = { fedavg: "FedAvg", median: "Median", trimmed_mean: "Trimmed mean", krum: "Krum", multi_krum: "Multi-Krum", feature_clip: "Feature clipping", flame: "FLAME", foolsgold: "FoolsGold" };
 const METRICS = [
   ["detection_rate", "c-detected"],
   ["false_alarm_rate", "c-false"],
