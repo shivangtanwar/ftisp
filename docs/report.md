@@ -229,7 +229,7 @@ platform separates them into explicit modes:
 What survives in private mode is client-side clipping, which bounds how far any *honest* client can
 move the model — but a malicious client simply skips its own clipping, so it does not stop update
 scaling. Closing this gap requires Byzantine-robust secure aggregation [11] or zero-knowledge
-proofs of bounded norm. We demonstrate the tension (§6.5) instead of hiding it.
+proofs of bounded norm. We demonstrate the tension (§6.6) instead of hiding it.
 
 ### 4.4 Module structure
 
@@ -636,34 +636,65 @@ malicious ones. Only mechanisms that constrain the update regardless of the clie
 
 ---
 
-## 8. Limitations and future work
+## 8. Limitations
 
 1. **Client dropout.** The secure-aggregation implementation assumes every client participates.
-   Losing one leaves its masks uncancelled and corrupts the sum. The full Bonawitz protocol [2]
-   handles this with Shamir secret sharing and double masking; we cite it rather than implement it,
-   and state the assumption explicitly.
+   Losing one leaves its masks uncancelled and corrupts the sum.
 2. **Honest-but-curious server only.** A server that deviates from the protocol, for example by
    sending malformed models, is not modelled.
 3. **No formal privacy accounting.** We implement update-level clipping and noise, and do not claim
-   an ε bound. Per-sample DP-SGD with a Rényi accountant [5] would give one and is the natural next
-   step.
+   an ε bound.
 4. **Simulated, single-process federation.** Clients are simulated in one process; isolation is
-   logical, not enforced by the OS or the network. Updates are signed (§6.8) and the dashboard is
-   served over TLS, but a real multi-host deployment would also need mutual TLS between
-   participants and a registration cost to make a Sybil expensive.
-5. **Gradient-inversion scope.** DLG is demonstrated (§6.6) but at a single-record scale; a
+   logical, not enforced by the OS or the network.
+5. **Gradient-inversion scope.** DLG is demonstrated (§6.7) at a single-record scale; a
    reconstruction from a full federated update, and against a larger model, is not attempted.
 6. **Krum's remaining utility cost.** Multi-Krum (§6.3) recovers most of it, but still discards
-   half the organizations' data and so trails FedAvg by about 4 points on clean data. A scheme that
-   is both Byzantine-robust and uses every client's data remains open.
-7. **Sybil detection.** Authentication makes a Sybil accountable but not expensive. A registration
-   cost or cross-client correlation [14] is required, and neither is implemented.
-8. **Byzantine-robust secure aggregation.** The tension in §6.5 is a known open problem [11];
-   implementing a scheme that resolves it would be the strongest possible extension.
+   half the organizations' data and so trails FedAvg by about 4 points on clean data.
+7. **Sybil detection.** Authentication makes a Sybil accountable but not expensive.
 
 ---
 
-## 9. Conclusion
+## 9. Future scope
+
+The mid-term delivered a complete platform: six attacks, five defenses, all measured. The work
+proposed for the end-term falls into three areas, ordered by how much they add to the project's
+central argument rather than by how easy they are.
+
+**9.1 A real multi-host federation.** The most direct criticism of the current system is that the
+ten organizations are ten objects in one process, so an attack never crosses a real trust boundary.
+The standard response is that this is how federated learning is evaluated in the literature — the
+original FedAvg paper [1] does the same — but the criticism is fair, and it is addressable. We will
+rebuild the federation as genuinely separate services on separate hosts, communicating over mutual
+TLS, executing the same protocol. This makes the security claims concrete rather than notional: a
+poisoned update becomes a real message from a real remote participant, the curious server's view
+becomes an actual network observation, and the identity layer (§6.8) becomes load-bearing rather
+than demonstrative. It also surfaces a class of failures the simulation cannot: partial
+availability, network partition, and the dropout case that currently breaks secure aggregation.
+
+**9.2 A defense against the backdoor.** Our own results define the target. Robust aggregation
+completely defeats label-flip poisoning and then admits roughly six in ten backdoored flows (§6.4),
+because outlier filtering looks for updates that are far away while a backdoor's update is mostly
+honest. Closing this gap is a concrete, measurable objective: a defense whose backdoor-success rate
+falls below the 11.8% that Multi-Krum currently achieves, without sacrificing clean accuracy. The
+plausible directions are combining norm-based anomaly detection with aggregation, and probing the
+global model for learned trigger behaviour before accepting a round.
+
+**9.3 Byzantine-robust secure aggregation.** The tension documented in §6.6 is a known open problem
+[11]. We are not claiming to solve it. The contribution available to us is to characterise it
+precisely — we already know the exact shape of the trade-off on this system — and to evaluate
+whether a partially robust scheme (for example, secure aggregation over trimmed inputs, or
+zero-knowledge proofs of bounded update norm) recovers any of the robustness without giving up the
+confidentiality guarantee. Proving bounded norm without revealing the update would be a significant
+result; demonstrating why the straightforward approaches fail is a useful one.
+
+**9.4 Explicitly out of scope.** We are not planning to add further attacks, further datasets, or
+dashboard features. Six attacks already cover the taxonomy, a seventh would demonstrate nothing
+new, and the platform's purpose is to study the defense trade-offs rather than to enumerate threats.
+We would rather characterise three problems properly than gesture at ten.
+
+---
+
+## 10. Conclusion
 
 This project built a federated threat-intelligence platform and then treated the federation itself
 as the target. The platform trains a shared intrusion detector across ten non-IID organizations

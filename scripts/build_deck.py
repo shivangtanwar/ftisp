@@ -374,6 +374,21 @@ slide(
     )
 
 slide(
+        "Future scope",
+        bullets(
+            [
+                "<b>Real multi-host federation.</b> The ten organizations are ten objects in one process, so an attack never crosses a real trust boundary. We will rebuild them as separate services on separate hosts with mutual TLS, which makes every security claim concrete and surfaces the dropout case the simulation cannot show.",
+                "<b>A defense against the backdoor.</b> Our own results define the target: robust aggregation defeats poisoning completely and then admits 58% of backdoored flows. The goal is a defense that beats Multi-Krum's 11.8% without losing clean accuracy.",
+                "<b>Byzantine-robust secure aggregation.</b> The tension on the previous slide is a known open problem. We are not claiming to solve it — the contribution available is to characterise the trade-off precisely and test whether a partially robust scheme recovers any robustness without giving up confidentiality.",
+                "<b>Explicitly out of scope:</b> more attacks, more datasets, more dashboard features. Six attacks already cover the taxonomy; a seventh would demonstrate nothing new.",
+            ]
+        )
+        + '<p class="kicker">Three problems characterised properly, rather than ten gestured at.</p>',
+        "M1",
+        "Ordered by how much each adds to the central argument, not by how easy it is.",
+    )
+
+slide(
         "Conclusion",
         """<p class="lead">Federated learning relocates the security problem; it does not remove it.</p>"""
         + bullets(

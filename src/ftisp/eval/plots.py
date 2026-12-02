@@ -6,12 +6,17 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 from matplotlib.colors import LinearSegmentedColormap  # noqa: E402
 
-SURFACE = "#fcfcfb"
-INK = "#0b0b0b"
-INK_2 = "#52514e"
-MUTED = "#898781"
-GRID = "#e1e0d9"
-AXIS = "#c3c2b7"
+SURFACE = "#ffffff"
+INK = "#0d1117"
+INK_2 = "#495366"
+MUTED = "#8b95a5"
+GRID = "#eceff4"
+AXIS = "#dde2ea"
+
+# Figures sit inside the deck, so they use the deck's faces.
+plt.rcParams["font.family"] = ["Inter", "DejaVu Sans", "sans-serif"]
+plt.rcParams["axes.titleweight"] = 600
+plt.rcParams["axes.titlecolor"] = INK
 
 # Colour follows the aggregator everywhere (figures and dashboard), never its rank.
 AGG_COLORS = {
@@ -74,7 +79,7 @@ def _pct_axis(ax) -> None:
 
 def _save(fig, path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(path, dpi=200, bbox_inches="tight", facecolor=SURFACE)
+    fig.savefig(path, dpi=220, bbox_inches="tight", facecolor=SURFACE)
     plt.close(fig)
 
 

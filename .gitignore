@@ -47,3 +47,6 @@ Thumbs.db
 # Env / secrets
 .env
 *.local.yaml
+
+# Generated presentation (reproducible from scripts/build_presentation.py)
+docs/presentation.html
