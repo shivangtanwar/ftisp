@@ -2,7 +2,7 @@
 
 **Attacks and defenses in privacy-preserving collaborative intrusion detection**
 
-Security Attack and Defense (SAD) — Final Year Project Report
+Security Attack and Defense (SAD) — Final Year Project Report · End-term revision
 Shivang Tanwar · Aaryan Masson · Akashita · Abhishek Shukla · Abhishek Mishra
 Guide: [Faculty name] · Department of Computer Science and Engineering
 
@@ -41,6 +41,27 @@ overfits (AUC 0.568 at 98% training accuracy), where differential privacy remove
 demonstrate that **secure aggregation and robust aggregation cannot be naively combined** — the
 former hides the individual updates the latter needs — and quantify that tension rather than
 concealing it.
+
+For the end-term we delivered the mid-term's commitments and re-examined its evidence (§7). Every
+experiment was re-run over five seeds; the qualitative conclusions hold, but seed 42 proved the
+worst case for the robust aggregators against the backdoor (Multi-Krum: 11.8% on that seed,
+4.8% ± 5.5% on average). Five further backdoor defenses — including FoolsGold, FLAME and one of our
+own — were implemented and measured; none beats Multi-Krum, for structural reasons we trace, and our
+feature clipping holds a lone backdoor attacker to 8.7% (against 60.5%) at no cost in accuracy. A
+Rényi-DP accountant shows the mid-term's update-level DP carried ε ≈ 500–25,000, i.e. no meaningful
+guarantee; a new per-sample DP-SGD mode reaches record-level ε = 1 at 70.1% accuracy. Finally, the
+federation now also runs as separate processes over mutual TLS with signatures enforced on the
+wire, producing models bit-identical to the simulation.
+
+### What changed since the mid-term evaluation
+
+| Area | Mid-term | End-term |
+|---|---|---|
+| Evidence | One seed per experiment | Five seeds, mean ± std, paired tests (§7.1) |
+| Backdoor | Measured; Multi-Krum best at 11.8% (one seed) | Five further defenses measured; Multi-Krum confirmed best at 4.8% ± 5.5%; feature clipping stops a lone attacker at zero cost (§7.2) |
+| Privacy | "No ε claimed" | ε computed for the old mechanism (no meaningful guarantee); DP-SGD with real ε = 1, 3, 8 (§7.3) |
+| Federation | Ten objects in one process | Separate processes, mutual TLS, Ed25519 enforced on the wire, bit-identical results (§7.4) |
+| Tests | 28 | 83 (§7.5) |
 
 ---
 
@@ -90,6 +111,15 @@ is protected by hiding them.
    rather than asserted.
 5. An honest negative result on membership inference at federation scale, with the positive result
    located precisely in the regime where it does occur.
+6. *(End-term)* A multi-seed re-evaluation of every result, with paired comparisons, that confirms
+   the qualitative findings and corrects the single-seed numbers that were not representative.
+7. *(End-term)* A measured evaluation of five further backdoor defenses, a traced explanation of why
+   FoolsGold and FLAME fail on a non-IID federation, and feature clipping, a zero-cost defense that
+   stops a lone backdoor attacker.
+8. *(End-term)* Formal privacy accounting: the ε of the original mechanism, and a per-sample DP-SGD
+   mode with a verified Rényi-DP accountant.
+9. *(End-term)* A networked federation over mutual TLS with enforced signatures, bit-identical to the
+   simulation, in which tampering, replay and dropout are exercised across real process boundaries.
 
 ---
 
@@ -129,7 +159,7 @@ like an outlier to a robust aggregator.
 | Addressed by | robust aggregation | DP, secure aggregation | robust aggregation (partially) |
 
 We do not model a *malicious* server that deviates from the protocol, nor collusion by a majority
-of clients. Both are stated as limitations (§8).
+of clients. Both are stated as limitations (§9).
 
 ### 2.4 Cryptographic primitives
 
@@ -151,9 +181,9 @@ library:
 Differential privacy bounds how much one individual's presence changes an output. The Gaussian
 mechanism adds noise calibrated to the *sensitivity* of the function being released. In our
 setting the client clips its update to L2-norm C — bounding its sensitivity — and adds
-N(0, σ²C²I). We describe this precisely as **update-level local DP** and do **not** claim a formal
-ε bound, which would require per-sample clipping and privacy accounting that are out of scope
-(§8).
+N(0, σ²C²I). We describe this precisely as **update-level local DP**. The mid-term claimed no
+formal ε for it; the end-term computes one (ε ≈ 500–25,000 at our settings — no meaningful
+guarantee) and adds a per-sample mechanism that does earn a meaningful bound (§7.3).
 
 ---
 
@@ -581,11 +611,11 @@ At federation scale the trade-off is almost entirely cost: the attack is already
 noise buys no measurable privacy until σ = 0.4, by which point it has cost 11 points of accuracy.
 The same mechanism is what removes leakage in the overfitting regime (Table 3), where there is
 something to defend. The lesson is that a privacy mechanism should be deployed in response to a
-measured threat, not by default.
+measured threat, not by default. §7.3 gives the formal ε of these settings: none is meaningful.
 
 ### 6.11 Verification
 
-The test suite (`pytest -q`, 28 tests) checks the properties the results depend on rather than only
+The mid-term test suite (28 tests; 83 after the end-term, §7.5) checks the properties the results depend on rather than only
 the happy path: MLP gradients against finite differences; that partitioning covers every sample
 exactly once; that small Dirichlet α produces more skew than large α; that each robust aggregator
 ignores a planted outlier while FedAvg does not; that Krum rejects an infeasible f; that the
@@ -600,7 +630,233 @@ weight inflation while remaining blind to a Sybil of ordinary-sized identities.
 
 ---
 
-## 7. Discussion
+## 7. End-term work
+
+The mid-term report closed with three commitments for the end-term (now §10). This section
+delivers two of them — a defense against the backdoor and a real multi-process federation —
+and adds two pieces of rigour the mid-term lacked: every experiment re-run over several seeds, and a
+formal privacy accounting. The third commitment, Byzantine-robust secure aggregation, remains open
+(§10).
+
+### 7.1 Results over multiple seeds
+
+Every number in §6 came from one seed (42). The seed controls everything random at once: the
+non-IID partition, and therefore which organizations are compromised, the model initialisation and
+every client's training order. A difference between two defenses on one seed may be a difference
+between two partitions.
+
+We re-ran the experiments over five seeds (42, 1, 2, 3, 4; the breakdown sweep over three), 247
+federated runs in total, and report mean ± sample standard deviation. Comparisons between two
+defenses are *paired*: both ran on the same seed, so the same partition, the same attackers and the
+same initialisation, and only the defense differs. Significance is a one-sided sign test on the
+paired differences; with five seeds, winning on all five gives p = 0.031.
+
+**Table 12 — the mid-term results over five seeds**
+
+| Aggregator | Clean accuracy | Poisoning: detected | Backdoor success | Breakdown sweep: detected at 4/10 |
+|---|--:|--:|--:|--:|
+| FedAvg | 75.5% ± 3.4% | 6.7% ± 2.7% | 99.3% ± 0.7% | 2.7% ± 2.4% |
+| Median | 72.9% ± 3.2% | 76.7% ± 5.0% | 37.6% ± 18.8% | 51.2% ± 6.1% |
+| Trimmed mean | 72.9% ± 3.1% | 74.1% ± 5.2% | 44.1% ± 17.9% | 5.5% ± 1.5% |
+| Krum | 68.6% ± 4.2% | 93.1% ± 3.5% | 6.8% ± 3.5% | 87.5% ± 1.9% |
+| Multi-Krum | 72.3% ± 2.6% | 94.0% ± 5.4% | **4.8% ± 5.5%** | 89.1% ± 2.2% |
+
+**The qualitative conclusions survive.** FedAvg's breakdown point is still zero — one attacker takes
+detection to 27.5% ± 6.5%. Trimmed mean still falls off its cliff at four attackers, now with a tight
+spread (5.5% ± 1.5%). Krum and Multi-Krum still hold at four.
+
+**Some single-seed numbers were not representative, and we correct them here.** Seed 42 was the
+*worst* seed for the robust aggregators against the backdoor: median's 57.8% is 37.6% ± 18.8% on
+average, and Multi-Krum's 11.8% — the target the mid-term set for the end-term — is 4.8% ± 5.5%,
+ranging from 0.2% to 11.8%. Seed 42 was also a *favourable* seed for clean accuracy (79.0%, against
+75.5% ± 3.4%), and the clean false-alarm rate is higher and more variable than the single run
+suggested (22.6% ± 11.2% against 13.5%). The spread is the finding: a single run cannot separate two
+defenses that differ by a few points, which is exactly the size of difference the mid-term was
+drawing conclusions from.
+
+### 7.2 Defending against the backdoor
+
+**The target.** §6.4 showed robust aggregation admits much of the backdoor. Over five seeds the
+honest bar is Multi-Krum's 4.8% ± 5.5%, compared seed by seed.
+
+**What a backdoored update looks like.** Before choosing a defense we measured the updates
+themselves (seed 42, round 14, under FedAvg). Three things distinguish the three attackers:
+
+- *Norms are not one of them.* Malicious norms are 0.73–1.12; honest are 0.50–0.75, and one honest
+  organization (0.75) outranks one attacker (0.73). The backdoor is not boosted.
+- *They resemble each other.* Pairwise cosine between attackers is 0.55–0.83; no honest pair exceeds
+  0.35. Colluders share one objective; honest organizations with different data do not.
+- *Their difference is concentrated in a few input features.* On the first-layer weights belonging
+  to `service=dns`, the attackers' update norm is 0.55–0.57; honest organizations' is 0.01–0.05.
+  A trigger is a narrow input pattern, so what the attacker teaches lands on the trigger's features.
+
+Each of these suggests a published defense, so we implemented and measured them, plus two variants
+our own measurements motivated.
+
+**Table 13 — backdoor defenses over five seeds**
+
+| Defense | Backdoor success (3 attackers) | Backdoor success (1 attacker) | Clean accuracy | Poisoning: detected | Beats FedAvg (paired) |
+|---|--:|--:|--:|--:|--:|
+| FedAvg (reference) | 99.3% ± 0.7% | 60.5% ± 24.7% | 75.5% ± 3.4% | 6.7% ± 2.7% | — |
+| Multi-Krum (best mid-term) | **4.8% ± 5.5%** | **2.6% ± 2.8%** | 72.3% ± 2.6% | **94.0% ± 5.4%** | 5/5, p = 0.031 |
+| Norm clipping [15] | 89.9% ± 7.4% | — | 75.3% ± 3.3% | 74.4% ± 14.7% | 5/5, p = 0.031 |
+| FLAME [16] | 92.1% ± 8.3% | — | 73.7% ± 2.1% | 84.9% ± 3.8% | 5/5, p = 0.031 |
+| FoolsGold [14] | 65.6% ± 42.8% | 81.7% ± 11.6% | 76.0% ± 4.6% | 76.6% ± 27.7% | 3/5, p = 0.50 |
+| Collusion filter (ours) | 83.7% ± 34.7% | 61.1% ± 24.4% | 75.0% ± 3.8% | 22.3% ± 34.2% | 2/5, p = 0.81 |
+| Feature clipping (ours) | 43.5% ± 15.9% | 8.7% ± 4.7% | **75.5% ± 3.3%** | 75.3% ± 14.3% | 5/5, p = 0.031 |
+
+None of the five beats Multi-Krum: on every seed, every one of them admits more of the backdoor
+(0/5 wins each). Why each fails is measured, not guessed:
+
+- **Norm clipping** [15] scales every update to the median norm. It is built for boosted attacks;
+  ours is not boosted, so there is almost nothing to clip.
+- **FLAME** [16] clusters updates by cosine distance and keeps the majority cluster. Under non-IID
+  data honest updates are mutually *dissimilar*, so they never form a majority cluster; the colluders,
+  being similar, become "the cluster" instead. On a synthetic test with dissimilar honest clients its
+  output aligned 0.84 with the attack direction, worse than plain averaging (0.72).
+- **FoolsGold** [14] down-weights clients that resemble each other, measured on each client's
+  accumulated updates. It fails on three of five seeds, for two reasons we traced. First, every
+  organization's raw update contains the same "learn the task" direction, so accumulated updates
+  are similar for everyone — at round 1, honest pairs sit at cosine 0.64, as similar as the colluders
+  (0.67), and FoolsGold zeroed an *honest* organization while giving all three attackers full weight.
+  Second, its "pardoning" step, designed to protect honest clients, consistently left one colluder of
+  the three at full weight even after twenty rounds.
+- **The collusion filter** is our repair of the first cause: subtract each round's median update
+  before accumulating, so the shared direction cancels (honest pairs fall to −0.06), and exclude
+  clients whose highest similarity is a robust outlier. It still fails, and the reason is
+  fundamental to any similarity defense: honest organizations whose data happen to be skewed the same
+  way are *legitimately* similar — 0.50 for two honest pairs, against 0.49–0.66 for the colluders.
+  Similarity cannot tell collusion from coincidence under non-IID data. It also collapses under
+  boosted poisoning (22.3% detection), which we did not diagnose.
+- **Feature clipping** is the defense the third observation suggests: clip each client's first-layer
+  weights *per input feature* to the median across clients, and the remainder of the update to its
+  median norm. It is the only new defense that improves on FedAvg on every seed at no cost — clean
+  accuracy is identical to FedAvg's (75.5%). Against a lone attacker it holds the backdoor to
+  8.7% ± 4.7%, against FedAvg's 60.5%. Against three colluders it reaches 43.5%: clipping bounds each
+  attacker's *magnitude*, but three attackers pushing the trigger features in the *same direction*
+  still add up, while honest organizations' contributions to those features point in varied
+  directions and cancel. Figure 11 shows the practical consequence: under FedAvg the backdoor takes
+  hold within five rounds of being planted; under feature clipping it climbs over twenty. Feature
+  clipping rate-limits the backdoor rather than stopping it.
+
+We also tested the obvious combination — Multi-Krum's selection followed by feature clipping — on two
+seeds. It matched Multi-Krum (11.7% against 11.8%, 9.9% against 9.6%), so we did not pursue it: on
+those seeds, the backdoor that survives Multi-Krum is not carried by an attacker that feature
+clipping would dampen.
+
+**Conclusion.** The end-term target was a defense below Multi-Krum without losing clean accuracy. We
+did not find one, and we report that rather than a variant tuned until it won on these seeds: the
+defenses were designed from measurements on two seeds and evaluated on all five, and none of the
+conclusions depends on that tuning. What the work established is (1) Multi-Krum is the strongest
+defense here against both attacks, at a cost of about 3 points of clean accuracy, (2) the two best-
+known backdoor defenses in the literature fail on a non-IID federation for identifiable structural
+reasons, and (3) feature clipping is a zero-cost defense that stops a lone backdoor attacker and
+slows coordinated ones — useful as a layer, not a replacement.
+
+### 7.3 Formal privacy accounting
+
+The mid-term stated that its differential privacy was "update-level, and we do not claim an ε". We
+now compute that ε, and add a mechanism that earns a meaningful one. Full derivation and tables:
+`docs/dp_accounting.md`.
+
+**The accountant.** Rényi differential privacy for the Gaussian and the Poisson-subsampled Gaussian
+mechanisms [17, 18], exact at integer orders and computed in log space, composed over steps and
+converted to (ε, δ) with the conversion of [19]. It agrees with Google's `dp_accounting` library to a
+relative error of about 10⁻¹³ and reproduces published reference points (Abadi et al. [5]: 1.2586,
+paper 1.26).
+
+**The existing mechanism gives no meaningful guarantee.** Update-level DP protects an
+organization's *whole dataset* (clipping bounds the update to norm C, so replacing one organization's
+data moves it by at most 2C). Over 30 rounds at δ = 10⁻⁵:
+
+**Table 14 — the ε of the mid-term's update-level DP**
+
+| σ | ε after 1 round | ε after 30 rounds |
+|--:|--:|--:|
+| 0.05 | 989 | 25,047 |
+| 0.10 | 293 | 6,522 |
+| 0.20 | 96 | 1,759 |
+| 0.40 | 35 | 504 |
+
+An ε of 500 constrains nothing. A meaningful bound (ε = 8) would need σ ≈ 7, which would bury the
+update. Nor does it say anything about individual records. The mid-term's privacy results remain
+true as *measurements* — the membership attack is at chance — but they are empirical, not guaranteed.
+
+**Per-sample DP-SGD gives a real, record-level guarantee.** Each organization now optionally trains
+with per-record gradient clipping and Gaussian noise under Poisson sampling (vectorised per-example
+gradients, no per-sample loop), with the noise calibrated so the least-protected organization reaches
+the target ε.
+
+**Table 15 — federated DP-SGD (record-level, δ = 10⁻⁵, 30 rounds)**
+
+| Setting | ε (worst organization) | Accuracy | Attacks detected | MIA AUC |
+|---|--:|--:|--:|--:|
+| Non-private | ∞ | 77.5% | 92.4% | 0.511 |
+| DP-SGD, target ε = 8 | 8.0 | 73.2% | 92.5% | 0.511 |
+| DP-SGD, target ε = 3 | 3.0 | 72.6% | 92.8% | 0.512 |
+| DP-SGD, target ε = 1 | 1.0 | 70.1% | 94.2% | 0.509 |
+
+A guarantee of ε = 1 costs 7.4 points of accuracy and no detection; most of that cost is the
+per-record clipping itself (73.9% with clipping and no noise). Where membership inference actually
+works — one organization, 300 records, overfit to 98% training accuracy — DP-SGD at ε = 3 and ε = 1
+puts the attack at chance (AUC 0.506 and 0.488, against 0.568), though in that tiny-data regime the
+price is steep (test accuracy 59.9% → 37.9%).
+
+The guarantee and the measurement answer different questions. ε bounds what *any* attacker could
+learn; the AUC is what *one* attack achieved. At federation scale the attack was already at chance,
+so DP-SGD buys a guarantee, not a measurable drop; in the overfitting regime it buys both.
+
+### 7.4 A real multi-process federation
+
+The mid-term's most direct limitation was that the ten organizations were ten objects in one
+process. The federation now also runs as separate operating-system processes — a coordinator and one
+process per organization — communicating over TLS 1.3 with mutual authentication. Details:
+`docs/multihost.md`.
+
+- **Each organization holds only its own data.** A preparation step partitions once and writes one
+  shard per organization; each process loads only its shard (≈60 MB, against ≈400 MB to load the
+  dataset), which is also the realistic model.
+- **Three layers of identity, each checked.** The TLS layer refuses clients without a certificate
+  from the federation's CA; the coordinator refuses a client whose certificate name differs from the
+  organization it claims to be; and every update must carry a valid Ed25519 signature over the round
+  number and a digest of the update (§6.8), now enforced on the wire rather than demonstrated in a
+  test.
+- **Same protocol, same numbers.** On UNSW-NB15 with ten organizations, the networked federation
+  produces a model *bit-identical* to the in-process simulation — maximum parameter difference 0,
+  every round's accuracy equal — for clean training, poisoning against FedAvg and against Krum, and
+  secure aggregation. Every result in this report therefore holds for the networked system as well.
+
+**Table 16 — attacks and failures that now cross a real process boundary**
+
+| Event | What the federation did |
+|---|---|
+| An organization submits a tampered update | Rejected at signature verification; the round aggregated over the other 9; the audit log records it |
+| An organization replays last round's signed update | Rejected (the signature binds the round number) |
+| An organization drops out, FedAvg | The round completed with 9 responders; training continued |
+| An organization drops out, secure aggregation | The round **failed**: 9 of 10 masked updates arrived, the pairwise masks could not cancel and the sum was noise (norm 1.6 × 10⁶). The round was discarded, the model left unchanged, and the survivors re-keyed |
+
+The last row turns a limitation the mid-term could only *state* — secure aggregation without
+dropout recovery breaks when a client is lost — into one the system *exhibits and survives*. A
+round carries about 539 KB of model traffic for ten organizations.
+
+The deployment runs on one host over loopback; the `--role` mode for separate machines is
+implemented but was not exercised across physical hosts (§9).
+
+### 7.5 Verification
+
+The test suite grew from 28 to 83 tests. New tests check, among other things: that FoolsGold zeroes
+synthetic colluders and leaves dissimilar honest clients alone; that feature clipping bounds an
+outsized feature row and leaves ordinary rows untouched; that every aggregator returns one finite
+update; that the accountant matches closed-form Gaussian values, `dp_accounting`, and published
+reference points; that per-example gradients sum to the batch gradient; that TLS refuses
+foreign-CA clients and mismatched names; that tampered, replayed and mis-attributed updates are
+refused; and that the networked federation is bit-identical to the simulation, including once with
+every organization a real subprocess. After merging the three end-term workstreams, re-running cached
+seed experiments reproduced every metric and every per-round value exactly.
+
+---
+
+## 8. Discussion
 
 **Plain averaging is not a defense, and the failure is not marginal.** The most important result is
 also the simplest: FedAvg's detection rate falls from 92.9% to 5.0% under three attackers, and it
@@ -636,65 +892,61 @@ malicious ones. Only mechanisms that constrain the update regardless of the clie
 
 ---
 
-## 8. Limitations
+## 9. Limitations
 
-1. **Client dropout.** The secure-aggregation implementation assumes every client participates.
-   Losing one leaves its masks uncancelled and corrupts the sum.
+1. **Secure-aggregation dropout is detected, not recovered.** The networked federation now detects
+   a lost client and discards the round (§7.4), but recovery — Shamir-shared mask seeds, as in full
+   Bonawitz [2] — is not implemented.
 2. **Honest-but-curious server only.** A server that deviates from the protocol, for example by
    sending malformed models, is not modelled.
-3. **No formal privacy accounting.** We implement update-level clipping and noise, and do not claim
-   an ε bound.
-4. **Simulated, single-process federation.** Clients are simulated in one process; isolation is
-   logical, not enforced by the OS or the network.
+3. **The default DP gives no meaningful formal guarantee.** Update-level DP at the σ we use has
+   ε ≈ 500–25,000 (§7.3). DP-SGD earns a real record-level bound, at 4–7 points of accuracy.
+4. **One physical host.** The federation runs as separate processes over mutual TLS (§7.4), but on
+   one machine over loopback; the separate-host mode is implemented and not exercised across
+   machines.
 5. **Gradient-inversion scope.** DLG is demonstrated (§6.7) at a single-record scale; a
    reconstruction from a full federated update, and against a larger model, is not attempted.
-6. **Krum's remaining utility cost.** Multi-Krum (§6.3) recovers most of it, but still discards
-   half the organizations' data and so trails FedAvg by about 4 points on clean data.
-7. **Sybil detection.** Authentication makes a Sybil accountable but not expensive.
+6. **No defense beats Multi-Krum against the backdoor**, and Multi-Krum still costs about 3 points
+   of clean accuracy. Feature clipping is free but only slows coordinated attackers (§7.2). An
+   adaptive attacker that spreads its trigger across many features, or that adds noise to look
+   dissimilar from its partners, was not evaluated.
+7. **Sybil detection.** Authentication makes a Sybil accountable but not expensive, and §7.2 shows
+   why similarity-based detection cannot separate collusion from honest organizations with similar
+   data.
+8. **Statistical power.** Five seeds (three for the breakdown sweep) separate large differences, not
+   small ones; the collusion filter's failure under poisoning was not diagnosed.
 
 ---
 
-## 9. Future scope
+## 10. Future scope
 
-The mid-term delivered a complete platform: six attacks, five defenses, all measured. The work
-proposed for the end-term falls into three areas, ordered by how much they add to the project's
-central argument rather than by how easy they are.
+At the mid-term this section proposed three end-term items. Two are delivered — the real
+multi-process federation (§7.4) and a measured answer on the backdoor (§7.2) — and the evidence
+behind every result was strengthened along the way (§7.1, §7.3). What remains, in order of value:
 
-**9.1 A real multi-host federation.** The most direct criticism of the current system is that the
-ten organizations are ten objects in one process, so an attack never crosses a real trust boundary.
-The standard response is that this is how federated learning is evaluated in the literature — the
-original FedAvg paper [1] does the same — but the criticism is fair, and it is addressable. We will
-rebuild the federation as genuinely separate services on separate hosts, communicating over mutual
-TLS, executing the same protocol. This makes the security claims concrete rather than notional: a
-poisoned update becomes a real message from a real remote participant, the curious server's view
-becomes an actual network observation, and the identity layer (§6.8) becomes load-bearing rather
-than demonstrative. It also surfaces a class of failures the simulation cannot: partial
-availability, network partition, and the dropout case that currently breaks secure aggregation.
+**10.1 Byzantine-robust secure aggregation.** The tension in §6.6 is a known open problem [11] and
+is still the project's sharpest unanswered question. We are not claiming to solve it; the
+contribution available is to evaluate whether a partially robust scheme — secure aggregation over
+trimmed inputs, or zero-knowledge proofs of bounded update norm — recovers any robustness without
+giving up confidentiality. Feature clipping (§7.2) is a natural candidate here: a per-feature norm
+bound is the kind of property a zero-knowledge proof could attest without revealing the update.
 
-**9.2 A defense against the backdoor.** Our own results define the target. Robust aggregation
-completely defeats label-flip poisoning and then admits roughly six in ten backdoored flows (§6.4),
-because outlier filtering looks for updates that are far away while a backdoor's update is mostly
-honest. Closing this gap is a concrete, measurable objective: a defense whose backdoor-success rate
-falls below the 11.8% that Multi-Krum currently achieves, without sacrificing clean accuracy. The
-plausible directions are combining norm-based anomaly detection with aggregation, and probing the
-global model for learned trigger behaviour before accepting a round.
+**10.2 Dropout recovery and real distribution.** The networked federation now exhibits the
+secure-aggregation dropout failure; adding Shamir-shared mask seeds would let it recover. Running
+the organizations on physically separate hosts would then exercise the network-level failures the
+loopback deployment cannot.
 
-**9.3 Byzantine-robust secure aggregation.** The tension documented in §6.6 is a known open problem
-[11]. We are not claiming to solve it. The contribution available to us is to characterise it
-precisely — we already know the exact shape of the trade-off on this system — and to evaluate
-whether a partially robust scheme (for example, secure aggregation over trimmed inputs, or
-zero-knowledge proofs of bounded update norm) recovers any of the robustness without giving up the
-confidentiality guarantee. Proving bounded norm without revealing the update would be a significant
-result; demonstrating why the straightforward approaches fail is a useful one.
+**10.3 Adaptive attackers.** Every defense here was measured against an attacker that does not know
+it. An attacker aware of feature clipping would spread its trigger; one aware of similarity defenses
+would decorrelate from its partners. Measuring how much each defense loses against an informed
+attacker is the honest next test.
 
-**9.4 Explicitly out of scope.** We are not planning to add further attacks, further datasets, or
-dashboard features. Six attacks already cover the taxonomy, a seventh would demonstrate nothing
-new, and the platform's purpose is to study the defense trade-offs rather than to enumerate threats.
-We would rather characterise three problems properly than gesture at ten.
+**10.4 Explicitly out of scope.** More attacks, more datasets and more dashboard features. The
+platform's purpose is to study the defense trade-offs, not to enumerate threats.
 
 ---
 
-## 10. Conclusion
+## 11. Conclusion
 
 This project built a federated threat-intelligence platform and then treated the federation itself
 as the target. The platform trains a shared intrusion detector across ten non-IID organizations
@@ -713,6 +965,14 @@ The backdoor attack sharpened the conclusion: it left accuracy and detection rat
 waving 99.8% of trigger-bearing attacks through, and the aggregators that fully defeated the
 poisoning admitted most of it. A defense validated against one attack is not validated against the
 threat model, and a metric that does not probe the attack will not reveal it.
+
+The end-term work tested these conclusions rather than extending them. Over five seeds they hold;
+the single-seed numbers they rested on were, in places, the worst case. The best-known backdoor
+defenses in the literature fail on this non-IID federation for reasons we could trace, and a defense
+derived from measuring the attack — feature clipping — stops a lone attacker at no cost but only
+slows coordinated ones. The mid-term's differential privacy turned out to carry no meaningful
+guarantee, and a correctly accounted DP-SGD earns one for a few points of accuracy. And the same
+protocol, run as separate processes over mutual TLS, produces the same model to the last bit.
 
 The broader lesson is that federated learning relocates the security problem rather than removing
 it. The data no longer moves, but the updates do, and the updates are both an attack surface and a
@@ -735,8 +995,13 @@ conflict is confronted explicitly.
 10. P. Kairouz, H. B. McMahan, et al. *Advances and Open Problems in Federated Learning.* Foundations and Trends in Machine Learning, 2021.
 11. J. So, B. Güler, A. S. Avestimehr. *Byzantine-Resilient Secure Federated Learning.* IEEE JSAC 2021.
 12. A. N. Bhagoji, S. Chakraborty, P. Mittal, S. Calo. *Analyzing Federated Learning through an Adversarial Lens.* ICML 2019.
-14. C. Fung, C. J. M. Yoon, I. Beschastnikh. *The Limitations of Federated Learning in Sybil Settings.* RAID 2020.
 13. N. Moustafa, J. Slay. *UNSW-NB15: A Comprehensive Data Set for Network Intrusion Detection Systems.* MilCIS 2015.
+14. C. Fung, C. J. M. Yoon, I. Beschastnikh. *The Limitations of Federated Learning in Sybil Settings.* RAID 2020.
+15. Z. Sun, P. Kairouz, A. T. Suresh, H. B. McMahan. *Can You Really Backdoor Federated Learning?* arXiv:1911.07963, 2019.
+16. T. D. Nguyen, P. Rieger, H. Chen, et al. *FLAME: Taming Backdoors in Federated Learning.* USENIX Security 2022.
+17. I. Mironov. *Rényi Differential Privacy.* IEEE CSF 2017.
+18. I. Mironov, K. Talwar, L. Zhang. *Rényi Differential Privacy of the Sampled Gaussian Mechanism.* arXiv:1908.10530, 2019.
+19. C. L. Canonne, G. Kamath, T. Steinke. *The Discrete Gaussian for Differential Privacy.* NeurIPS 2020.
 
 ## Figure index
 
@@ -751,6 +1016,9 @@ conflict is confronted explicitly.
 | 7 | `results/figures/backdoor.png` | The backdoor: accuracy and detection unchanged, trigger success rising |
 | 8 | `results/figures/dlg.png` | Gradient leakage: whether a record is actually recovered |
 | 9 | `results/figures/sybil.png` | Influence concentration: weight inflation versus a Sybil |
+| 10 | `results/figures/defenses_over_seeds.png` | Every defense over five seeds: backdoor, poisoning, clean accuracy |
+| 11 | `results/figures/backdoor_defenses_timeline.png` | Backdoor success per round, mean over seeds: who stops it, who only slows it |
+| 12 | `results/figures/dp_epsilon.png` | DP-SGD: accuracy and membership leakage against ε |
 
 ## Reproduction
 
@@ -762,7 +1030,11 @@ python scripts/run_backdoor.py       # Table 4, Figure 7
 python scripts/run_privacy.py        # Tables 5, 9, Figures 4–6
 python scripts/run_dlg.py            # Table 8, Figure 8
 python scripts/run_sybil.py          # Table 10, Figure 9
-pytest -q                            # 28 tests
+python scripts/run_seeds.py          # every suite over 5 seeds (cached; resumable)
+python scripts/summarize_seeds.py    # Tables 12-13, Figures 10-11
+python scripts/run_dp_accounting.py  # Tables 14-15, Figure 12
+python scripts/run_multihost.py --local 10 --scenario poison_krum --rounds 12 --compare  # Table 16
+pytest -q                            # 83 tests
 python scripts/run_dashboard.py      # live demonstration on :8000
 ```
 
