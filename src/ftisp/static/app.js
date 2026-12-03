@@ -10,6 +10,7 @@ const PRESET_LABELS = {
   poison_trimmed_mean: "Poisoning vs Trimmed mean",
   poison_krum: "Poisoning vs Krum",
   poison_stealthy_fedavg: "Stealthy poisoning vs FedAvg",
+  poison_fedavg_kick: "Poisoning vs FedAvg + auto-kick",
 };
 const METRICS = [
   ["detection_rate", "c-detected"],
@@ -23,6 +24,9 @@ const $ = (id) => document.getElementById(id);
 const css = (name) => getComputedStyle(root).getPropertyValue(name).trim();
 const pct = (v) => `${(v * 100).toFixed(1)}%`;
 const org = (cid) => `Org ${cid + 1}`;
+// One line per aggregator, and a second (dashed) one when auto-kick was on.
+const runKey = (p) => (p.quarantine_after > 0 ? `${p.aggregator}|kick` : p.aggregator);
+const RUN_KEYS = AGGREGATORS.flatMap((agg) => [agg, `${agg}|kick`]);
 
 let socket = null;
 // Lines on the charts are only comparable when everything but the aggregator is equal.
@@ -94,10 +98,12 @@ function applyTheme(chart) {
   chart.options.plugins.legend.labels.color = css("--text-secondary");
 }
 
-function dataset(agg, metric, records) {
+function dataset(key, metric, records) {
+  const [agg, kick] = key.split("|");
   const color = css(`--agg-${agg}`);
   return {
-    label: AGG_LABELS[agg],
+    label: kick ? `${AGG_LABELS[agg]} + auto-kick` : AGG_LABELS[agg],
+    borderDash: kick ? [6, 4] : [],
     data: records.map((r) => ({ x: r.round, y: r[metric] })),
     borderColor: color,
     backgroundColor: color,
@@ -110,11 +116,11 @@ function dataset(agg, metric, records) {
 }
 
 function redraw() {
-  const present = AGGREGATORS.filter((agg) => comparison.runs[agg]?.length);
+  const present = RUN_KEYS.filter((key) => comparison.runs[key]?.length);
   for (const [metric] of METRICS) {
     const chart = charts[metric];
     applyTheme(chart);
-    chart.data.datasets = present.map((agg) => dataset(agg, metric, comparison.runs[agg]));
+    chart.data.datasets = present.map((key) => dataset(key, metric, comparison.runs[key]));
     chart.options.scales.x.max = comparison.rounds;
     chart.options.plugins.legend.display = present.length >= 2;
     chart.update("none");
@@ -136,11 +142,13 @@ function params() {
     n_malicious: attack === "none" ? 0 : Number(get("n_malicious")),
     boost: attack === "none" ? 1 : Number(get("boost")),
     attack_start_round: Number(get("attack_start_round")),
+    quarantine_after: get("privacy") === "secure" ? 0 : Number(get("quarantine_after")),
   };
 }
 
 function signature(p) {
-  const { aggregator, ...rest } = p;
+  // Aggregator and auto-kick are what a comparison varies; everything else must match.
+  const { aggregator, quarantine_after, ...rest } = p;
   rest.privacy = p.privacy;
   if (rest.attack === "none") delete rest.attack_start_round;
   return JSON.stringify(rest);
@@ -163,7 +171,8 @@ function describe(p) {
         ? `backdoor planted by ${who} (TCP + DNS + FIN trigger), ${when}`
         : `label-flip poisoning by ${who}` +
           `${p.boost > 1 ? `, updates boosted ${p.boost}×` : ", unboosted"}, ${when}`;
-  return `${p.n_clients} organizations · ${data} · ${privacy} · ${attack}`;
+  const kick = p.quarantine_after > 0 ? ` · auto-kick after ${p.quarantine_after} flagged rounds in a row` : "";
+  return `${p.n_clients} organizations · ${data} · ${privacy} · ${attack}${kick}`;
 }
 
 function setStatus(kind, text) {
@@ -227,14 +236,31 @@ function buildOrgTable(info) {
 function updateOrgTable(record) {
   if (current.params.privacy === "secure") return;
   const rows = $("orgs").querySelectorAll("tbody tr");
-  const maxNorm = Math.max(...record.clients.map((c) => c.update_norm));
+  const maxNorm = Math.max(...record.clients.map((c) => c.update_norm ?? 0));
   record.clients.forEach((c, i) => {
     const cells = rows[i].children;
-    cells[3].firstChild.style.width = `${(100 * c.update_norm) / maxNorm}%`;
-    cells[3].title = `update norm ${c.update_norm.toFixed(3)}`;
-    cells[4].textContent = c.outlier_score.toFixed(3);
-    cells[5].textContent = c.flagged ? "⚠ Flagged" : "accepted";
-    cells[5].className = c.flagged ? "verdict-flagged" : "";
+    const kicked = c.kicked_in !== null && c.kicked_in !== undefined;
+    rows[i].classList.toggle("kicked", kicked);
+    if (kicked && c.update_norm === null) {
+      // Kicked out in an earlier round: it sent nothing this round.
+      cells[3].firstChild.style.width = "0";
+      cells[3].title = "no update: kicked out";
+      cells[4].textContent = "–";
+    } else {
+      cells[3].firstChild.style.width = `${(100 * c.update_norm) / maxNorm}%`;
+      cells[3].title = `update norm ${c.update_norm.toFixed(3)}`;
+      cells[4].textContent = c.outlier_score.toFixed(3);
+    }
+    if (kicked) {
+      cells[5].textContent = `⛔ Kicked out (round ${c.kicked_in})`;
+      cells[5].className = "verdict-kicked";
+    } else if (c.flagged) {
+      cells[5].textContent = c.flag_streak > 1 ? `⚠ Flagged (${c.flag_streak} in a row)` : "⚠ Flagged";
+      cells[5].className = "verdict-flagged";
+    } else {
+      cells[5].textContent = "accepted";
+      cells[5].className = "";
+    }
   });
 }
 
@@ -247,6 +273,7 @@ function addRoundRow(record) {
     cell(pct(record.false_alarm_rate), "num"),
     cell(pct(record.accuracy), "num"),
     cell(flagged.join(", ") || "–"),
+    cell(record.newly_kicked.map(org).join(", ") || "–"),
   );
   $("rounds").querySelector("tbody").append(tr);
 }
@@ -266,9 +293,49 @@ function onRound(record) {
   }
   updateOrgTable(record);
   addRoundRow(record);
+  const kicked = record.clients.filter((c) => c.kicked_in !== null && c.kicked_in !== undefined);
+  $("tile-kicked").hidden = current.params.quarantine_after === 0;
+  $("t-kicked").textContent = kicked.length ? kicked.map((c) => c.cid + 1).join(", ") : "none";
+  $("t-kicked").title = kicked.length ? `Organizations ${kicked.map((c) => c.cid + 1).join(", ")}` : "";
   const flagged = record.clients.filter((c) => c.flagged).map((c) => org(c.cid));
-  if (flagged.length) setStatus("critical", `Server flagged ${flagged.join(", ")} as anomalous`);
+  if (record.newly_kicked.length) {
+    setStatus(
+      "critical",
+      `Kicked out ${record.newly_kicked.map(org).join(", ")} after ${current.params.quarantine_after} flagged rounds in a row`,
+    );
+  } else if (flagged.length) setStatus("critical", `Server flagged ${flagged.join(", ")} as anomalous`);
   else setStatus("good", "No anomalous updates seen by the server");
+}
+
+let intelBundle = null;
+
+function showIntel(msg) {
+  intelBundle = msg.stix;
+  $("intel").hidden = false;
+  const liars =
+    msg.kicked_ignored.length
+      ? `Kicked-out ${msg.kicked_ignored.length === 1 ? "organization" : "organizations"} ${msg.kicked_ignored.map(org).join(", ")} ignored. `
+      : "";
+  const lying = msg.liars_included
+    ? `${msg.liars_included} lying ${msg.liars_included === 1 ? "organization" : "organizations"} sent fake intel that made it into the merge. `
+    : "No fake intel reached the merge. ";
+  $("intel-summary").textContent =
+    `${msg.submitters} organizations shared ${msg.indicators.length} warning signs. ${liars}${lying}` +
+    `Together the rules catch ${pct(msg.attacks_caught)} of attacks with ${pct(msg.false_alarm)} false alarms ` +
+    `(a plain average of the same reports: ${pct(msg.mean_merge.false_alarm)} false alarms).`;
+  const body = $("intel-table").querySelector("tbody");
+  body.replaceChildren();
+  for (const ind of msg.indicators) {
+    const tr = document.createElement("tr");
+    tr.append(
+      cell(ind.attack),
+      cell(ind.rule),
+      cell(String(ind.reporters), "num"),
+      cell(ind.coverage === null ? "–" : pct(ind.coverage), "num"),
+      cell(pct(ind.false_alarm), "num"),
+    );
+    body.append(tr);
+  }
 }
 
 function start() {
@@ -283,15 +350,18 @@ function start() {
       runs: {},
     };
   }
-  comparison.runs[p.aggregator] = [];
-  current = { params: p, records: comparison.runs[p.aggregator] };
+  comparison.runs[runKey(p)] = [];
+  current = { params: p, records: comparison.runs[runKey(p)] };
   redraw();
 
   $("scenario").textContent = describe(p);
-  for (const id of ["t-round", "t-detected", "t-false", "t-acc", "t-backdoor"]) $(id).textContent = "–";
+  for (const id of ["t-round", "t-detected", "t-false", "t-acc", "t-backdoor", "t-kicked"]) $(id).textContent = "–";
+  $("tile-kicked").hidden = p.quarantine_after === 0;
   $("tile-backdoor").hidden = p.attack !== "backdoor";
   $("rounds").querySelector("tbody").replaceChildren();
-  setStatus(null, `Starting ${AGG_LABELS[p.aggregator]} run…`);
+  $("intel").hidden = true;
+  intelBundle = null;
+  setStatus(null, `Starting ${AGG_LABELS[p.aggregator]}${p.quarantine_after ? " + auto-kick" : ""} run…`);
   setRunning(true);
 
   const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/run`);
@@ -308,6 +378,8 @@ function start() {
       }
     } else if (msg.type === "round") {
       onRound(msg.record);
+    } else if (msg.type === "intel") {
+      showIntel(msg);
     } else if (msg.type === "error") {
       setStatus("critical", msg.message);
     }
@@ -344,6 +416,8 @@ async function loadPresets() {
 function syncAttackFields() {
   const off = form.elements.namedItem("attack").value === "none";
   for (const name of ["n_malicious", "boost", "attack_start_round"]) form.elements.namedItem(name).disabled = off;
+  // Secure aggregation hides every individual update, so there is nothing to flag or kick.
+  form.elements.namedItem("quarantine_after").disabled = form.elements.namedItem("privacy").value === "secure";
 }
 
 form.addEventListener("submit", (event) => {
@@ -357,6 +431,13 @@ form.addEventListener("input", (event) => {
 $("stop").addEventListener("click", () => {
   if (socket) socket.close();
   setStatus(null, "Stopped");
+});
+$("intel-download").addEventListener("click", () => {
+  if (!intelBundle) return;
+  const url = URL.createObjectURL(new Blob([JSON.stringify(intelBundle, null, 2)], { type: "application/json" }));
+  const a = Object.assign(document.createElement("a"), { href: url, download: "ftisp-intel.stix.json" });
+  a.click();
+  URL.revokeObjectURL(url);
 });
 $("clear").addEventListener("click", () => {
   comparison = { signature: null, attackStart: null, rounds: comparison.rounds, runs: {} };

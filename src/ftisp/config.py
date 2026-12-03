@@ -38,6 +38,13 @@ class Config:
     dp_sigma: float = 0.0
     secure_agg: bool = False
 
+    # Kick out an organization once its update is flagged this many rounds in a row
+    # (0 = never). Kicked organizations take no further part in training.
+    quarantine_after: int = 0
+    # Flags in the first rounds don't count: while the model is still far from converged, an
+    # honest organization with unusual data sends an unusual update too.
+    quarantine_warmup: int = 5
+
     def to_dict(self) -> dict:
         d = asdict(self)
         d["hidden"] = list(self.hidden)

@@ -23,6 +23,17 @@ class Dataset:
     y_test: np.ndarray
     classes: list[str]
     features: list[str]
+    # Undo the numeric preprocessing (log1p, then standardize) to get raw values back, for
+    # human-readable threat intel. None for datasets built without it.
+    numeric_mean: np.ndarray | None = None
+    numeric_std: np.ndarray | None = None
+
+    def raw_numeric(self, X: np.ndarray) -> np.ndarray:
+        """Numeric columns of X in their original units (seconds, bytes, packets...)."""
+        if self.numeric_mean is None or self.numeric_std is None:
+            raise ValueError("this dataset has no record of its numeric scaling")
+        k = len(self.numeric_mean)
+        return np.expm1(X[:, :k].astype(np.float64) * self.numeric_std + self.numeric_mean)
 
     @property
     def n_features(self) -> int:
@@ -70,4 +81,7 @@ def load_unsw_nb15(data_dir: str | Path = "data/unsw-nb15") -> Dataset:
     y_train = train["attack_cat"].map(index).to_numpy(np.int64)
     y_test = test["attack_cat"].map(index).to_numpy(np.int64)
 
-    return Dataset(X_train, y_train, X_test, y_test, list(UNSW_CLASSES), numeric + cat_names)
+    return Dataset(
+        X_train, y_train, X_test, y_test, list(UNSW_CLASSES), numeric + cat_names,
+        numeric_mean=mean, numeric_std=std,
+    )

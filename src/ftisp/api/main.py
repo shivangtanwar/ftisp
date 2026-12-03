@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field, ValidationError, model_validator
 from ftisp.config import list_scenarios, load_scenario, make_config
 from ftisp.data.loaders import load_unsw_nb15
 from ftisp.fl.server import run_federation
+from ftisp.intel.feed import build_feed
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 MAX_CONCURRENT_RUNS = 2
@@ -34,6 +35,7 @@ class RunRequest(BaseModel):
     boost: float = Field(1.0, ge=1, le=50)
     attack_start_round: int = Field(10, ge=1, le=100)
     seed: int = Field(42, ge=0, le=2**31 - 1)
+    quarantine_after: int = Field(0, ge=0, le=10, description="kick out after N flagged rounds in a row; 0 = off")
     pace: float = Field(0.35, ge=0, le=3, description="minimum seconds per round, for live demos")
 
     @model_validator(mode="after")
@@ -47,6 +49,10 @@ class RunRequest(BaseModel):
         if self.privacy == "secure" and self.aggregator != "fedavg":
             raise ValueError(
                 "secure aggregation hides individual updates, so it only works with FedAvg"
+            )
+        if self.privacy == "secure" and self.quarantine_after > 0:
+            raise ValueError(
+                "secure aggregation hides individual updates, so the server cannot kick anyone out"
             )
         return self
 
@@ -66,6 +72,17 @@ class RunRequest(BaseModel):
 
 class _Cancelled(Exception):
     pass
+
+
+def _intel(cfg, result: dict) -> dict:
+    """The sharing round after training: published feed (median merge, kicked organizations
+    ignored), plus what false alarms a plain average of the same submissions would give."""
+    clients = result["arrays"]["clients"]
+    kicked = {int(c) for c in result["kicked_in"]}
+    feed = build_feed(app.state.data, clients, cfg.seed, kicked=kicked, method="median")
+    naive = build_feed(app.state.data, clients, cfg.seed, kicked=kicked, method="mean")
+    feed["mean_merge"] = {k: naive[k] for k in ("attacks_caught", "false_alarm")}
+    return feed
 
 
 @asynccontextmanager
@@ -123,12 +140,15 @@ async def run_ws(ws: WebSocket) -> None:
 
     def work() -> None:
         try:
-            run_federation(
-                req.to_config(app.state.data_dir),
+            cfg = req.to_config(app.state.data_dir)
+            result = run_federation(
+                cfg,
                 app.state.data,
                 on_round=on_round,
                 on_start=lambda info: emit({"type": "start", **info}),
+                capture_arrays=True,
             )
+            emit({"type": "intel", **_intel(cfg, result)})
             emit({"type": "done"})
         except _Cancelled:
             pass

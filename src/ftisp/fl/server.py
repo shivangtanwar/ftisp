@@ -12,6 +12,7 @@ from ftisp.eval.metrics import evaluate, outlier_scores
 from ftisp.fl.aggregation import make_aggregator
 from ftisp.fl.client import Client, TrainSettings
 from ftisp.fl.dp import privatize
+from ftisp.fl.quarantine import Quarantine
 from ftisp.fl.secure_agg import aggregate_masked, generate_keys, mask_update
 from ftisp.models.mlp import MLP
 
@@ -79,11 +80,16 @@ def run_federation(
             "secure aggregation hides individual updates from the server, so it cannot be "
             "combined with median/trimmed-mean/Krum, which need to compare updates"
         )
+    if cfg.secure_agg and cfg.quarantine_after > 0:
+        raise ValueError(
+            "secure aggregation hides individual updates from the server, so it cannot flag "
+            "or kick out an organization"
+        )
     data = data or load_unsw_nb15(cfg.data_dir)
     clients = build_clients(cfg, data)
     model = MLP([data.n_features, *cfg.hidden, data.n_classes])
     theta = model.init(_rng(cfg, 1))
-    aggregate = make_aggregator(cfg.aggregator, cfg.trim_beta, cfg.krum_f)
+    quarantine = Quarantine(len(clients), cfg.quarantine_after, cfg.quarantine_warmup)
     settings = TrainSettings(cfg.local_epochs, cfg.lr, cfg.batch_size)
     client_rngs = [_rng(cfg, 100 + c.cid) for c in clients]
     weights = np.array([c.n_samples for c in clients], dtype=np.float64)
@@ -113,6 +119,7 @@ def run_federation(
             np.bincount(c.y, minlength=data.n_classes).tolist() for c in clients
         ],
         "history": [],
+        "kicked_in": quarantine.kicked_in,
     }
     if on_start:
         on_start({k: v for k, v in result.items() if k != "history"})
@@ -121,22 +128,28 @@ def run_federation(
     for r in range(1, cfg.rounds + 1):
         start = time.perf_counter()
         theta_before_last = theta
+        # Kicked-out organizations take no further part; everything below works on the rest.
+        active = quarantine.active()
+        # Krum needs n >= 2f + 3, so the assumed attacker count shrinks with the federation.
+        krum_f = min(cfg.krum_f, (len(active) - 3) // 2) if quarantine.enabled else cfg.krum_f
+        aggregate = make_aggregator(cfg.aggregator, cfg.trim_beta, krum_f)
         updates = np.stack(
-            [c.local_update(model, theta, settings, client_rngs[i], r) for i, c in enumerate(clients)]
+            [clients[i].local_update(model, theta, settings, client_rngs[i], r) for i in active]
         )
         # DP is a client-side measure: an attacker simply does not apply it.
         if dp_active:
             updates = np.stack(
                 [
                     u
-                    if c.malicious
+                    if clients[i].malicious
                     else privatize(u, cfg.clip_norm, cfg.dp_sigma, client_rngs[i])
-                    for i, (u, c) in enumerate(zip(updates, clients))
+                    for u, i in zip(updates, active)
                 ]
             )
 
         secure_error = None
         if cfg.secure_agg:
+            # Quarantine is refused with secure aggregation, so every client is active here.
             masked = [
                 mask_update(c.cid, keys[i], publics, r, updates[i] * share[i])
                 for i, c in enumerate(clients)
@@ -146,15 +159,33 @@ def run_federation(
                 np.linalg.norm(aggregate_delta - (share[:, None] * updates).sum(axis=0))
             )
         else:
-            aggregate_delta = aggregate(updates, weights)
+            aggregate_delta = aggregate(updates, weights[active])
 
         theta = (theta + aggregate_delta).astype(np.float32)
         dist, flagged = outlier_scores(updates)
+        newly_kicked = quarantine.observe(r, active, flagged.tolist())
+        position = {cid: k for k, cid in enumerate(active)}
+        client_records = []
+        for i, c in enumerate(clients):
+            k = position.get(i)
+            client_records.append(
+                {
+                    "cid": c.cid,
+                    "n_samples": c.n_samples,
+                    "malicious": c.malicious,
+                    "update_norm": None if k is None else float(np.linalg.norm(updates[k])),
+                    "outlier_score": None if k is None else float(dist[k]),
+                    "flagged": False if k is None else bool(flagged[k]),
+                    "flag_streak": quarantine.streaks[i],
+                    "kicked_in": quarantine.kicked_in.get(i),
+                }
+            )
         record = {
             "round": r,
             **evaluate(model, theta, data.X_test, data.y_test, data.n_classes),
             "attack_active": any(
-                c.malicious and c.is_active(r) for c in clients  # type: ignore[attr-defined]
+                c.malicious and c.is_active(r) and c.cid in position  # type: ignore[attr-defined]
+                for c in clients
             ),
             "backdoor_success": (
                 float((model.predict(theta, backdoor_eval[0]) == NORMAL).mean())
@@ -162,17 +193,8 @@ def run_federation(
                 else None
             ),
             "secure_agg_error": secure_error,
-            "clients": [
-                {
-                    "cid": c.cid,
-                    "n_samples": c.n_samples,
-                    "malicious": c.malicious,
-                    "update_norm": float(np.linalg.norm(updates[i])),
-                    "outlier_score": float(dist[i]),
-                    "flagged": bool(flagged[i]),
-                }
-                for i, c in enumerate(clients)
-            ],
+            "newly_kicked": newly_kicked,
+            "clients": client_records,
             "seconds": round(time.perf_counter() - start, 3),
         }
         result["history"].append(record)

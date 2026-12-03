@@ -81,7 +81,9 @@ button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-v
   outline: 2px solid var(--accent); outline-offset: 2px;
 }
 
-.tiles { display: grid; grid-template-columns: repeat(4, minmax(120px, 1fr)) minmax(240px, 2fr); gap: 12px; margin-bottom: 16px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.tiles .tile-status { grid-column: span 2; }
+[hidden] { display: none !important; } /* .tile's display: flex would otherwise win */
 .tile {
   background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px;
   padding: 12px 16px; display: flex; flex-direction: column; gap: 2px;
@@ -111,7 +113,11 @@ td { padding: 6px 10px; border-bottom: 1px solid var(--grid); }
 .bar-cell { width: 22%; }
 .verdict-flagged { color: var(--status-critical); font-weight: 600; }
 .truth-attacker { font-weight: 600; }
+.verdict-kicked { color: var(--status-critical); font-weight: 700; }
+tr.kicked td:not(:last-child):not(:nth-last-child(2)) { opacity: 0.45; }
 summary { cursor: pointer; font-weight: 600; }
+#intel-table td:nth-child(2) { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+.intel-buttons { margin-top: 12px; }
 details[open] summary { margin-bottom: 10px; }
 
 @media (max-width: 1100px) {

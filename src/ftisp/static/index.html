@@ -64,6 +64,14 @@
     <label>Attack from round
       <input name="attack_start_round" type="number" min="1" max="100" value="10">
     </label>
+    <label>Auto-kick
+      <select name="quarantine_after">
+        <option value="0">Off</option>
+        <option value="2">After 2 flagged rounds</option>
+        <option value="3">After 3 flagged rounds</option>
+        <option value="5">After 5 flagged rounds</option>
+      </select>
+    </label>
     <label>Rounds
       <input name="rounds" type="number" min="1" max="100" value="30">
     </label>
@@ -81,6 +89,7 @@
     <div class="tile"><span class="tile-label">Attacks detected</span><span class="tile-value" id="t-detected">–</span></div>
     <div class="tile"><span class="tile-label">False alarms</span><span class="tile-value" id="t-false">–</span></div>
     <div class="tile"><span class="tile-label">Accuracy (10 classes)</span><span class="tile-value" id="t-acc">–</span></div>
+    <div class="tile" id="tile-kicked" hidden><span class="tile-label">Kicked out</span><span class="tile-value" id="t-kicked">–</span></div>
     <div class="tile" id="tile-backdoor" hidden><span class="tile-label">Backdoored flows called Normal</span><span class="tile-value" id="t-backdoor">–</span></div>
     <div class="tile tile-status" id="status"><span class="status-icon" aria-hidden="true">•</span><span id="status-text">Idle</span></div>
   </section>
@@ -93,7 +102,7 @@
 
   <section class="card">
     <h2>Organizations</h2>
-    <p class="note">The server sees only each organization's model update, never its traffic. It flags updates far from the consensus. Ground truth is shown for the demo; the server doesn't know it.</p>
+    <p class="note">The server sees only each organization's model update, never its traffic. It flags updates far from the consensus; with auto-kick on, an organization flagged several rounds in a row is removed for good. Ground truth is shown for the demo; the server doesn't know it.</p>
     <p class="note" id="privacy-note" hidden></p>
     <div class="table-wrap">
       <table id="orgs">
@@ -103,11 +112,24 @@
     </div>
   </section>
 
+  <section class="card" id="intel" hidden>
+    <h2>Shared threat intel</h2>
+    <p class="note">After training, each organization turns the attacks it saw into readable warning signs. Only anonymized summaries leave it: no flows, no addresses, no TTLs, ranges rounded outward, counts noised, and nothing about an attack type seen fewer than 25 times. The server publishes a rule only when at least 2 organizations report it, and merges reports with a median so a lying organization can't drag it. Catches and false alarms are measured on the held-out test traffic.</p>
+    <p class="scenario" id="intel-summary"></p>
+    <div class="table-wrap">
+      <table id="intel-table">
+        <thead><tr><th>Attack type</th><th>Warning sign</th><th class="num">Reported by</th><th class="num">Catches</th><th class="num">False alarms</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div class="buttons intel-buttons"><button type="button" id="intel-download" class="ghost">Download STIX 2.1 bundle</button></div>
+  </section>
+
   <details class="card">
     <summary>Round-by-round table</summary>
     <div class="table-wrap">
       <table id="rounds">
-        <thead><tr><th class="num">Round</th><th class="num">Attacks detected</th><th class="num">False alarms</th><th class="num">Accuracy</th><th>Flagged orgs</th></tr></thead>
+        <thead><tr><th class="num">Round</th><th class="num">Attacks detected</th><th class="num">False alarms</th><th class="num">Accuracy</th><th>Flagged orgs</th><th>Kicked out</th></tr></thead>
         <tbody></tbody>
       </table>
     </div>
