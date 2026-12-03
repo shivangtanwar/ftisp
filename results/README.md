@@ -185,3 +185,12 @@ STIX 2.1-style bundle. The rules catch 60% of attacks at 10.5% false alarms from
 Lying organizations push false alarms to 52% under a plain average, 26% under a median, and back
 to 10.4% once auto-kicked organizations are ignored. The rules are a readable summary and catch
 less than the model does.
+
+**Secure pairs** (`python scripts/run_secure_groups.py`, full table in `secure_groups.md`).
+Robust defense under secure aggregation: the server sees only the averages of random pairs,
+reshuffled every round, and kicks whoever keeps landing in odd pairs (at most 3). Boosted
+poisoning, four seeds: plain secure aggregation detects 4–14% of attacks, secure pairs 89–97%,
+with 11 of 12 attackers kicked. Seed 3 kicks one honest organization (Org 5), also with no
+attack: its data is unusual enough to look like a cheater. Not solved: stealthy poisoning and
+backdoors (only 1 of 4 seeds improves clearly). Privacy cost: a server colluding with one member
+of a pair learns the other's update.
