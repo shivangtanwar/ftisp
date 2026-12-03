@@ -8,7 +8,7 @@ from ftisp.attacks.poisoning import LabelFlipClient
 from ftisp.config import Config
 from ftisp.data.loaders import NORMAL, Dataset, load_unsw_nb15
 from ftisp.data.partition import partition
-from ftisp.eval.metrics import evaluate, outlier_scores
+from ftisp.eval.metrics import evaluate, outlier_scores, similarity_scores
 from ftisp.fl.aggregation import make_aggregator
 from ftisp.fl.client import Client, TrainSettings
 from ftisp.fl.dp import privatize
@@ -80,6 +80,11 @@ def run_federation(
             "secure aggregation hides individual updates from the server, so it cannot be "
             "combined with median/trimmed-mean/Krum, which need to compare updates"
         )
+    if cfg.secure_agg and cfg.collusion_filter:
+        raise ValueError(
+            "secure aggregation hides individual updates from the server, so it cannot compare "
+            "them for collusion"
+        )
     if cfg.secure_agg and cfg.quarantine_after > 0:
         raise ValueError(
             "secure aggregation hides individual updates from the server, so it cannot flag "
@@ -130,9 +135,6 @@ def run_federation(
         theta_before_last = theta
         # Kicked-out organizations take no further part; everything below works on the rest.
         active = quarantine.active()
-        # Krum needs n >= 2f + 3, so the assumed attacker count shrinks with the federation.
-        krum_f = min(cfg.krum_f, (len(active) - 3) // 2) if quarantine.enabled else cfg.krum_f
-        aggregate = make_aggregator(cfg.aggregator, cfg.trim_beta, krum_f)
         updates = np.stack(
             [clients[i].local_update(model, theta, settings, client_rngs[i], r) for i in active]
         )
@@ -147,6 +149,17 @@ def run_federation(
                 ]
             )
 
+        similarity, closest, twins = similarity_scores(updates)
+        # Drop this round's suspected colluders before aggregating, unless too few would remain.
+        use = np.ones(len(active), dtype=bool)
+        if cfg.collusion_filter and len(active) - twins.sum() >= 3:
+            use = ~twins
+        # Krum needs n >= 2f + 3, so the assumed attacker count shrinks with the federation.
+        krum_f = cfg.krum_f
+        if quarantine.enabled or cfg.collusion_filter:
+            krum_f = min(cfg.krum_f, (int(use.sum()) - 3) // 2)
+        aggregate = make_aggregator(cfg.aggregator, cfg.trim_beta, krum_f)
+
         secure_error = None
         if cfg.secure_agg:
             # Quarantine is refused with secure aggregation, so every client is active here.
@@ -159,11 +172,12 @@ def run_federation(
                 np.linalg.norm(aggregate_delta - (share[:, None] * updates).sum(axis=0))
             )
         else:
-            aggregate_delta = aggregate(updates, weights[active])
+            aggregate_delta = aggregate(updates[use], weights[active][use])
 
         theta = (theta + aggregate_delta).astype(np.float32)
         dist, flagged = outlier_scores(updates)
-        newly_kicked = quarantine.observe(r, active, flagged.tolist())
+        suspicious = flagged | twins if cfg.collusion_filter else flagged
+        newly_kicked = quarantine.observe(r, active, suspicious.tolist())
         position = {cid: k for k, cid in enumerate(active)}
         client_records = []
         for i, c in enumerate(clients):
@@ -176,6 +190,11 @@ def run_federation(
                     "update_norm": None if k is None else float(np.linalg.norm(updates[k])),
                     "outlier_score": None if k is None else float(dist[k]),
                     "flagged": False if k is None else bool(flagged[k]),
+                    "similarity": None if k is None else float(similarity[k]),
+                    "twin_of": (
+                        int(active[closest[k]]) if k is not None and twins[k] else None
+                    ),
+                    "left_out": k is not None and not use[k],
                     "flag_streak": quarantine.streaks[i],
                     "kicked_in": quarantine.kicked_in.get(i),
                 }

@@ -36,6 +36,7 @@ class RunRequest(BaseModel):
     attack_start_round: int = Field(10, ge=1, le=100)
     seed: int = Field(42, ge=0, le=2**31 - 1)
     quarantine_after: int = Field(0, ge=0, le=10, description="kick out after N flagged rounds in a row; 0 = off")
+    collusion_filter: bool = False
     pace: float = Field(0.35, ge=0, le=3, description="minimum seconds per round, for live demos")
 
     @model_validator(mode="after")
@@ -49,6 +50,10 @@ class RunRequest(BaseModel):
         if self.privacy == "secure" and self.aggregator != "fedavg":
             raise ValueError(
                 "secure aggregation hides individual updates, so it only works with FedAvg"
+            )
+        if self.privacy == "secure" and self.collusion_filter:
+            raise ValueError(
+                "secure aggregation hides individual updates, so the server cannot compare them"
             )
         if self.privacy == "secure" and self.quarantine_after > 0:
             raise ValueError(

@@ -44,6 +44,9 @@ class Config:
     # Flags in the first rounds don't count: while the model is still far from converged, an
     # honest organization with unusual data sends an unusual update too.
     quarantine_warmup: int = 5
+    # Leave out updates that are suspiciously similar to another organization's (colluders).
+    # Its flags also count toward auto-kick.
+    collusion_filter: bool = False
 
     def to_dict(self) -> dict:
         d = asdict(self)

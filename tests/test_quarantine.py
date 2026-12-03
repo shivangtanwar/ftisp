@@ -90,3 +90,41 @@ def test_quarantine_is_refused_with_secure_aggregation():
     cfg = make_config(secure_agg=True, quarantine_after=3)
     with pytest.raises(ValueError, match="kick"):
         run_federation(cfg, _toy_data(np.random.default_rng(0)))
+
+
+def test_similarity_flags_colluders_but_not_uniformly_similar_honest_updates():
+    from ftisp.eval.metrics import similarity_scores
+
+    rng = np.random.default_rng(5)
+    honest = rng.normal(size=(7, 50))
+    goal = rng.normal(size=50)
+    colluders = goal + 0.3 * rng.normal(size=(3, 50))
+    best, closest, flagged = similarity_scores(np.vstack([honest, colluders]))
+    assert flagged.tolist() == [False] * 7 + [True] * 3
+    assert set(closest[7:].tolist()) <= {7, 8, 9}
+
+    # IID-like: everyone shares one direction. Nobody stands out, so nobody is flagged.
+    alike = goal + 0.3 * rng.normal(size=(10, 50))
+    assert not similarity_scores(alike)[2].any()
+
+
+def _backdoor_run(**overrides) -> dict:
+    cfg = make_config(
+        n_clients=8, rounds=6, hidden=(8,), partition="dirichlet", alpha=0.5, attack="label_flip",
+        n_malicious=2, boost=1.0, attack_start_round=2, quarantine_warmup=0, **overrides,
+    )
+    return run_federation(cfg, _toy_data(np.random.default_rng(0)))
+
+
+def test_collusion_filter_leaves_out_flagged_updates_only_when_on():
+    off = _backdoor_run()
+    on = _backdoor_run(collusion_filter=True)
+    assert not any(c["left_out"] for r in off["history"] for c in r["clients"])
+    for r in on["history"]:
+        for c in r["clients"]:
+            assert c["left_out"] == (c["twin_of"] is not None)
+
+
+def test_collusion_filter_is_refused_with_secure_aggregation():
+    with pytest.raises(ValueError, match="collusion"):
+        run_federation(make_config(secure_agg=True, collusion_filter=True), _toy_data(np.random.default_rng(0)))

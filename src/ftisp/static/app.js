@@ -11,6 +11,8 @@ const PRESET_LABELS = {
   poison_krum: "Poisoning vs Krum",
   poison_stealthy_fedavg: "Stealthy poisoning vs FedAvg",
   poison_fedavg_kick: "Poisoning vs FedAvg + auto-kick",
+  backdoor_fedavg: "Backdoor vs FedAvg",
+  backdoor_fedavg_defended: "Backdoor vs FedAvg + collusion check + auto-kick",
 };
 const METRICS = [
   ["detection_rate", "c-detected"],
@@ -24,9 +26,13 @@ const $ = (id) => document.getElementById(id);
 const css = (name) => getComputedStyle(root).getPropertyValue(name).trim();
 const pct = (v) => `${(v * 100).toFixed(1)}%`;
 const org = (cid) => `Org ${cid + 1}`;
-// One line per aggregator, and a second (dashed) one when auto-kick was on.
-const runKey = (p) => (p.quarantine_after > 0 ? `${p.aggregator}|kick` : p.aggregator);
-const RUN_KEYS = AGGREGATORS.flatMap((agg) => [agg, `${agg}|kick`]);
+// One line per aggregator and defense combination; defended runs are dashed.
+const DEFENSES = ["", "kick", "check", "check+kick"];
+const DEFENSE_LABELS = { kick: "auto-kick", check: "collusion check", "check+kick": "collusion check + auto-kick" };
+const DEFENSE_DASH = { "": [], kick: [6, 4], check: [2, 3], "check+kick": [10, 3, 2, 3] };
+const defense = (p) => [p.collusion_filter ? "check" : "", p.quarantine_after > 0 ? "kick" : ""].filter(Boolean).join("+");
+const runKey = (p) => (defense(p) ? `${p.aggregator}|${defense(p)}` : p.aggregator);
+const RUN_KEYS = AGGREGATORS.flatMap((agg) => DEFENSES.map((d) => (d ? `${agg}|${d}` : agg)));
 
 let socket = null;
 // Lines on the charts are only comparable when everything but the aggregator is equal.
@@ -99,11 +105,11 @@ function applyTheme(chart) {
 }
 
 function dataset(key, metric, records) {
-  const [agg, kick] = key.split("|");
+  const [agg, def = ""] = key.split("|");
   const color = css(`--agg-${agg}`);
   return {
-    label: kick ? `${AGG_LABELS[agg]} + auto-kick` : AGG_LABELS[agg],
-    borderDash: kick ? [6, 4] : [],
+    label: def ? `${AGG_LABELS[agg]} + ${DEFENSE_LABELS[def]}` : AGG_LABELS[agg],
+    borderDash: DEFENSE_DASH[def],
     data: records.map((r) => ({ x: r.round, y: r[metric] })),
     borderColor: color,
     backgroundColor: color,
@@ -143,12 +149,13 @@ function params() {
     boost: attack === "none" ? 1 : Number(get("boost")),
     attack_start_round: Number(get("attack_start_round")),
     quarantine_after: get("privacy") === "secure" ? 0 : Number(get("quarantine_after")),
+    collusion_filter: get("privacy") !== "secure" && get("collusion_filter") === "true",
   };
 }
 
 function signature(p) {
   // Aggregator and auto-kick are what a comparison varies; everything else must match.
-  const { aggregator, quarantine_after, ...rest } = p;
+  const { aggregator, quarantine_after, collusion_filter, ...rest } = p;
   rest.privacy = p.privacy;
   if (rest.attack === "none") delete rest.attack_start_round;
   return JSON.stringify(rest);
@@ -172,7 +179,8 @@ function describe(p) {
         : `label-flip poisoning by ${who}` +
           `${p.boost > 1 ? `, updates boosted ${p.boost}×` : ", unboosted"}, ${when}`;
   const kick = p.quarantine_after > 0 ? ` · auto-kick after ${p.quarantine_after} flagged rounds in a row` : "";
-  return `${p.n_clients} organizations · ${data} · ${privacy} · ${attack}${kick}`;
+  const check = p.collusion_filter ? " · collusion check" : "";
+  return `${p.n_clients} organizations · ${data} · ${privacy} · ${attack}${check}${kick}`;
 }
 
 function setStatus(kind, text) {
@@ -254,6 +262,9 @@ function updateOrgTable(record) {
     if (kicked) {
       cells[5].textContent = `⛔ Kicked out (round ${c.kicked_in})`;
       cells[5].className = "verdict-kicked";
+    } else if (c.twin_of !== null && c.twin_of !== undefined) {
+      cells[5].textContent = `⚠ Too similar to ${org(c.twin_of)}${c.left_out ? " · left out" : ""}`;
+      cells[5].className = "verdict-flagged";
     } else if (c.flagged) {
       cells[5].textContent = c.flag_streak > 1 ? `⚠ Flagged (${c.flag_streak} in a row)` : "⚠ Flagged";
       cells[5].className = "verdict-flagged";
@@ -298,11 +309,14 @@ function onRound(record) {
   $("t-kicked").textContent = kicked.length ? kicked.map((c) => c.cid + 1).join(", ") : "none";
   $("t-kicked").title = kicked.length ? `Organizations ${kicked.map((c) => c.cid + 1).join(", ")}` : "";
   const flagged = record.clients.filter((c) => c.flagged).map((c) => org(c.cid));
+  const twins = record.clients.filter((c) => c.left_out).map((c) => org(c.cid));
   if (record.newly_kicked.length) {
     setStatus(
       "critical",
       `Kicked out ${record.newly_kicked.map(org).join(", ")} after ${current.params.quarantine_after} flagged rounds in a row`,
     );
+  } else if (twins.length) {
+    setStatus("critical", `Left out ${twins.join(", ")}: updates suspiciously similar to each other`);
   } else if (flagged.length) setStatus("critical", `Server flagged ${flagged.join(", ")} as anomalous`);
   else setStatus("good", "No anomalous updates seen by the server");
 }
@@ -361,7 +375,7 @@ function start() {
   $("rounds").querySelector("tbody").replaceChildren();
   $("intel").hidden = true;
   intelBundle = null;
-  setStatus(null, `Starting ${AGG_LABELS[p.aggregator]}${p.quarantine_after ? " + auto-kick" : ""} run…`);
+  setStatus(null, `Starting ${AGG_LABELS[p.aggregator]}${defense(p) ? ` + ${DEFENSE_LABELS[defense(p)]}` : ""} run…`);
   setRunning(true);
 
   const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/run`);
@@ -417,7 +431,9 @@ function syncAttackFields() {
   const off = form.elements.namedItem("attack").value === "none";
   for (const name of ["n_malicious", "boost", "attack_start_round"]) form.elements.namedItem(name).disabled = off;
   // Secure aggregation hides every individual update, so there is nothing to flag or kick.
-  form.elements.namedItem("quarantine_after").disabled = form.elements.namedItem("privacy").value === "secure";
+  const secure = form.elements.namedItem("privacy").value === "secure";
+  form.elements.namedItem("quarantine_after").disabled = secure;
+  form.elements.namedItem("collusion_filter").disabled = secure;
 }
 
 form.addEventListener("submit", (event) => {

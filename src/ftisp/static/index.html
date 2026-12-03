@@ -72,6 +72,12 @@
         <option value="5">After 5 flagged rounds</option>
       </select>
     </label>
+    <label>Collusion check
+      <select name="collusion_filter">
+        <option value="false">Off</option>
+        <option value="true">On</option>
+      </select>
+    </label>
     <label>Rounds
       <input name="rounds" type="number" min="1" max="100" value="30">
     </label>
@@ -102,7 +108,7 @@
 
   <section class="card">
     <h2>Organizations</h2>
-    <p class="note">The server sees only each organization's model update, never its traffic. It flags updates far from the consensus; with auto-kick on, an organization flagged several rounds in a row is removed for good. Ground truth is shown for the demo; the server doesn't know it.</p>
+    <p class="note">The server sees only each organization's model update, never its traffic. It flags updates far from the consensus; the collusion check also leaves out updates suspiciously similar to another organization's; with auto-kick on, an organization flagged several rounds in a row is removed for good. Ground truth is shown for the demo; the server doesn't know it.</p>
     <p class="note" id="privacy-note" hidden></p>
     <div class="table-wrap">
       <table id="orgs">

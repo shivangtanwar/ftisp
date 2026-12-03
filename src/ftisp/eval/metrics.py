@@ -33,3 +33,25 @@ def outlier_scores(updates: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     mad = 1.4826 * np.median(np.abs(dist - med))
     flagged = dist > med + 3.0 * max(mad, 1e-12)
     return dist, flagged
+
+
+# Honest updates under non-IID data rarely point the same way; colluders sharing one goal do.
+TWIN_FLOOR = 0.5       # a closest match below this cosine is never suspicious
+TWIN_MIN_SPREAD = 0.05  # floor on the MAD, so near-identical honest updates (IID data) pass
+
+
+def similarity_scores(updates: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Each update's cosine similarity to its closest other update, which one that is, and a
+    flag for updates that are unusually close to another one: the signature of colluders
+    pushing the same backdoor or poison, even when every single update looks normal on its own.
+    """
+    u = updates.astype(np.float64)
+    norms = np.maximum(np.linalg.norm(u, axis=1), 1e-12)
+    cos = (u @ u.T) / np.outer(norms, norms)
+    np.fill_diagonal(cos, -np.inf)
+    closest = np.argmax(cos, axis=1)
+    best = cos[np.arange(len(u)), closest]
+    med = np.median(best)
+    mad = 1.4826 * np.median(np.abs(best - med))
+    flagged = best > max(med + 3.0 * max(mad, TWIN_MIN_SPREAD), TWIN_FLOOR)
+    return best, closest, flagged

@@ -145,3 +145,43 @@ never holds the update. In the dashboard, the per-organization columns read "mas
 - **The membership-inference result is a negative result at federation scale, and that is
   correct.** Claiming a strong attack where the model does not overfit would be wrong; the
   interesting finding is *when* it appears and that DP removes it. Report it that way.
+
+## New defenses (added 2026-12-03)
+
+Reproduce with `python scripts/run_quarantine.py`, `scripts/run_collusion.py` and
+`scripts/run_intel.py`; full tables land in `quarantine.md`, `collusion.md` and `intel.md`.
+Seed 42, 10 organizations, 3 attackers from round 10, mean of the last 5 rounds.
+
+**Auto-kick.** An organization flagged 3 rounds in a row (after a 5-round warm-up) is removed
+for good. Plain FedAvg under boosted poisoning goes from 5.0% to 87.6% attacks detected; all
+three attackers are kicked in round 12 under every aggregator. The warm-up matters: without it
+the dashboard kicked the three attack-heavy organizations in rounds 1–3, before they cheated,
+because their non-IID data alone made their updates look unusual. Remaining false kick: with
+Multi-Krum, honest Org 4 was kicked in round 22. Stealthy (unboosted) poisoning is never
+flagged, so never kicked.
+
+**Collusion check.** A backdoor update looks honest on its own, but three attackers sharing one
+trigger push the model the same way: their closest-match cosine similarity is 0.77–0.93 against
+0.25–0.37 for honest organizations. The server leaves out updates unusually similar to another
+organization's, and the flag counts toward auto-kick.
+
+| Backdoor success (clean model: 7.7%) | No defense | Auto-kick | Collusion check | Both |
+|---|--:|--:|--:|--:|
+| FedAvg | 99.8% | 29.9% | 64.2% | **14.8%** |
+| Median | 57.8% | 12.2% | 28.3% | **11.5%** |
+| Trimmed mean | 59.6% | 12.2% | 35.4% | **11.5%** |
+| Krum | 12.8% | 14.8% | 13.1% | 14.8% |
+| Multi-Krum | 11.8% | 11.2% | 11.3% | 11.1% |
+
+It also catches stealthy poisoning, which auto-kick alone misses: FedAvg goes from 58.9% to
+88.3% attacks detected. With no attack it left out 4 of 300 honest updates (non-IID) and 0 of
+300 (IID), and kicked nobody. Limits: it needs two or more attackers with the same goal, an
+attacker can add noise to look less alike, and it cannot run under secure aggregation.
+
+**Threat-intel feed.** After training, each organization shares readable, anonymized indicators
+(k ≥ 25 flows, percentile ranges rounded outward, noisy counts, no TTL / sequence / window /
+`ct_*` fields); the server publishes a rule only when 2+ organizations report it and exports a
+STIX 2.1-style bundle. The rules catch 60% of attacks at 10.5% false alarms from honest reports.
+Lying organizations push false alarms to 52% under a plain average, 26% under a median, and back
+to 10.4% once auto-kicked organizations are ignored. The rules are a readable summary and catch
+less than the model does.
