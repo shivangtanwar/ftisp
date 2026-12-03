@@ -374,18 +374,31 @@ slide(
     )
 
 slide(
-        "Future scope",
+        "Since the mid-term: rigour and the backdoor",
         bullets(
             [
-                "<b>Real multi-host federation.</b> The ten organizations are ten objects in one process, so an attack never crosses a real trust boundary. We will rebuild them as separate services on separate hosts with mutual TLS, which makes every security claim concrete and surfaces the dropout case the simulation cannot show.",
-                "<b>A defense against the backdoor.</b> Our own results define the target: robust aggregation defeats poisoning completely and then admits 58% of backdoored flows. The goal is a defense that beats Multi-Krum's 11.8% without losing clean accuracy.",
-                "<b>Byzantine-robust secure aggregation.</b> The tension on the previous slide is a known open problem. We are not claiming to solve it — the contribution available is to characterise the trade-off precisely and test whether a partially robust scheme recovers any robustness without giving up confidentiality.",
-                "<b>Explicitly out of scope:</b> more attacks, more datasets, more dashboard features. Six attacks already cover the taxonomy; a seventh would demonstrate nothing new.",
+                "<b>Every experiment over five seeds</b> (247 runs), mean ± std, paired same-seed comparisons. The conclusions hold; seed 42 was the worst case for the backdoor — Multi-Krum's 11.8% is <b>4.8% ± 5.5%</b> on average.",
+                "<b>Five more backdoor defenses measured.</b> Norm clipping (the backdoor is not boosted), FLAME (honest non-IID updates never form a majority cluster) and FoolsGold (every update shares the learning direction; pardoning keeps one colluder) all fail. None beats Multi-Krum.",
+                "<b>Feature clipping</b> — clip each input feature's first-layer weights to the median — beats FedAvg on every seed at zero accuracy cost: a lone attacker falls from 60.5% to <b>8.7%</b>; coordinated attackers are slowed, not stopped.",
             ]
         )
-        + '<p class="kicker">Three problems characterised properly, rather than ten gestured at.</p>',
-        "M1",
-        "Ordered by how much each adds to the central argument, not by how easy it is.",
+        + '<p class="kicker">Similarity cannot tell collusion from honest organizations with similar data.</p>',
+        "M1 · M5",
+        "Report §7.1–7.2, Tables 12–13, Figures 10–11.",
+    )
+
+slide(
+        "Since the mid-term: privacy and the network",
+        bullets(
+            [
+                "<b>Formal accounting.</b> A Rényi-DP accountant (matches Google's dp_accounting to 10⁻¹³) shows the mid-term's update-level DP carried <b>ε ≈ 500–25,000</b> — no meaningful guarantee.",
+                "<b>Per-sample DP-SGD</b> earns a real record-level bound: ε = 8 / 3 / 1 at 73.2% / 72.6% / 70.1% accuracy (77.5% without), detection unchanged.",
+                "<b>A networked federation.</b> Coordinator plus ten organization processes over mutual TLS, Ed25519 enforced on the wire. The model is <b>bit-identical</b> to the simulation; tampering and replay are rejected live; a dropout under secure aggregation fails the round loudly.",
+                "<b>What remains:</b> Byzantine-robust secure aggregation, dropout recovery, separate physical hosts, adaptive attackers.",
+            ]
+        ),
+        "M1 · M5",
+        "Report §7.3–7.4 and §10, Tables 14–16.",
     )
 
 slide(

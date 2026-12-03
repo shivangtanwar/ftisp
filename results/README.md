@@ -1,5 +1,11 @@
 # Results — poisoning vs. defenses (mid-term demo)
 
+> **End-term:** the single-seed numbers below are re-run over five seeds in
+> [`seeds.md`](seeds.md) — the conclusions hold, but some values change (Multi-Krum's backdoor
+> success is 4.8% ± 5.5%, not 11.8%). Backdoor defenses, formal DP accounting and the networked
+> federation: report §7, [`../docs/dp_accounting.md`](../docs/dp_accounting.md),
+> [`../docs/multihost.md`](../docs/multihost.md).
+
 Reproduce with `python scripts/run_experiments.py` (about 4 minutes on CPU). It writes
 `summary.md`, the per-scenario records in `runs/`, and the figures in `figures/`.
 

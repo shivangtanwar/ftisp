@@ -1,4 +1,4 @@
-"""Build the presentation deck: ten slides, built around one argument.
+"""Build the presentation deck: fourteen slides, built around one argument.
 
     python scripts/build_presentation.py
 
@@ -120,11 +120,12 @@ slide(
 # ── 4 ─────────────────────────────────────────────────────────────────────────────────────────
 slide(
     "03 · ATTACK",
-    "Three compromised organizations take detection from 93% to 5%",
+    "Three compromised organizations take detection from 94% to 7%",
     fig("attack_timeline.png", "Detection rate, false alarms and accuracy per round. Poisoning "
         "begins at round 10; FedAvg collapses while the robust rules hold."),
     note="Plain averaging is unbounded — one large update drags it arbitrarily far. "
-    "FedAvg's breakdown point is zero: a single attacker suffices.",
+    "FedAvg's breakdown point is zero: a single attacker suffices. (Means over five seeds; the "
+    "run shown is seed 42.)",
 )
 
 # ── 5 ─────────────────────────────────────────────────────────────────────────────────────────
@@ -157,9 +158,9 @@ slide(
     fig("backdoor.png", "Under the backdoor, accuracy and detection stay at clean levels while the "
         "trigger success rate rises to 99.8% under FedAvg."),
     note="Under FedAvg, accuracy and detection are indistinguishable from a clean run — while "
-    "99.8% of trigger-bearing attacks pass through. Median and trimmed mean, which fully stopped "
-    "the poisoning, still admit 58%. Outlier filtering looks for updates that are far away; a "
-    "backdoor's update is mostly honest.",
+    "99.3% of trigger-bearing attacks pass through. Median and trimmed mean, which fully stopped "
+    "the poisoning, still admit 38–44% on average over five seeds. Outlier filtering looks for "
+    "updates that are far away; a backdoor's update is mostly honest.",
 )
 
 # ── 7 ─────────────────────────────────────────────────────────────────────────────────────────
@@ -215,43 +216,127 @@ slide(
 
 # ── 9 ─────────────────────────────────────────────────────────────────────────────────────────
 slide(
-    "08 · FUTURE SCOPE",
-    "From a simulated federation<br>to a real one",
-    """<div class="future">
-      <div class="future-item">
-        <span class="future-n">01</span>
-        <h3>Real multi-host federation</h3>
-        <p>The ten organizations run as ten objects in one process. We will rebuild them as
-        separate services on separate hosts with mutual TLS, so the attacks cross a real network
-        boundary.</p>
-      </div>
-      <div class="future-item">
-        <span class="future-n">02</span>
-        <h3>A defense against the backdoor</h3>
-        <p>Our own results show the gap: robust aggregation stops poisoning and lets most of the
-        backdoor through. Closing that is a concrete, measurable target.</p>
-      </div>
-      <div class="future-item">
-        <span class="future-n">03</span>
-        <h3>Byzantine-robust secure aggregation</h3>
-        <p>Resolve the tension on the previous slide. We are not claiming to solve it — it is an
-        open research problem — but our results characterise exactly why it is hard.</p>
-      </div>
-    </div>""",
+    "08 · SINCE THE MID-TERM · RIGOUR",
+    "One seed was hiding the spread",
+    fig("defenses_over_seeds.png", "Every defense over five seeds: each dot is one seed, the black "
+        "tick is the mean. Backdoor success, detection under poisoning, and clean accuracy."),
+    note="247 runs over five seeds. The conclusions hold — FedAvg still breaks with one attacker, "
+    "trimmed mean still falls off its cliff at four. But seed 42 was the worst case for the backdoor: "
+    "Multi-Krum's 11.8% is <strong>4.8% ± 5.5%</strong> on average.",
 )
 
 # ── 10 ────────────────────────────────────────────────────────────────────────────────────────
 slide(
-    "09 · CONCLUSION",
+    "09 · SINCE THE MID-TERM · THE BACKDOOR",
+    "Five more defenses. None beats Multi-Krum —<br>and we can say why",
+    """<div class="split">
+      <div class="split-fig">""" + fig("backdoor_defenses_timeline.png",
+        "Backdoor success per round, mean over five seeds. Multi-Krum stays flat; feature clipping "
+        "and median slow the backdoor; FedAvg and FoolsGold let it in within five rounds.") + """</div>
+      <div class="split-side">
+        <div class="rule-row"><span class="rule-name">FLAME</span>
+          <span class="rule-when">honest non-IID updates never cluster</span></div>
+        <div class="rule-row"><span class="rule-name">FoolsGold</span>
+          <span class="rule-when">everyone shares the learning direction</span></div>
+        <div class="rule-row"><span class="rule-name">Collusion filter</span>
+          <span class="rule-when">similar data looks like collusion</span></div>
+        <div class="rule-row"><span class="rule-name">Feature clipping</span>
+          <span class="rule-when">lone attacker: 61% → 9%, free</span></div>
+        <p class="side-note">Designed from measuring the attack: a trigger lives in a few input features.</p>
+      </div>
+    </div>""",
+    note="Multi-Krum remains the defense to deploy. Feature clipping is the one new defense that "
+    "beats FedAvg on every seed at zero accuracy cost — it stops a lone attacker and rate-limits "
+    "coordinated ones.",
+)
+
+# ── 11 ────────────────────────────────────────────────────────────────────────────────────────
+slide(
+    "10 · SINCE THE MID-TERM · PRIVACY, FORMALLY",
+    "Our differential privacy was worth ε ≈ 1,759",
+    """<div class="split">
+      <div class="split-fig">""" + fig("dp_epsilon.png",
+        "Per-sample DP-SGD: accuracy and membership-inference leakage against the privacy budget ε.") + """</div>
+      <div class="split-side">
+        <div class="mini-stat"><span class="mini-value">504+</span>
+          <span class="mini-label">ε of the mid-term's DP<br>no meaningful guarantee</span></div>
+        <div class="mini-stat"><span class="mini-value">ε = 1</span>
+          <span class="mini-label">per-sample DP-SGD<br>at 70.1% accuracy (77.5% without)</span></div>
+        <div class="mini-stat"><span class="mini-value">10⁻¹³</span>
+          <span class="mini-label">agreement with Google's<br>dp_accounting library</span></div>
+      </div>
+    </div>""",
+    note="(ε at the dashboard's σ = 0.2 over 30 rounds.) The mid-term's privacy results stand as measurements — the attack was at chance. Now there "
+    "is also a guarantee: a Rényi-DP accountant, and a record-level bound that costs 7 points.",
+)
+
+# ── 12 ────────────────────────────────────────────────────────────────────────────────────────
+slide(
+    "11 · SINCE THE MID-TERM · A NETWORKED FEDERATION",
+    "Eleven processes, mutual TLS —<br>the same model to the last bit",
+    """<div class="future">
+      <div class="future-item">
+        <span class="future-n">Δθ = 0</span>
+        <h3>Identical to the simulation</h3>
+        <p>Ten organizations as separate processes, each holding only its own data. The networked
+        model matches the in-process one exactly — so every result here holds on the wire.</p>
+      </div>
+      <div class="future-item">
+        <span class="future-n">3 layers</span>
+        <h3>Identity, enforced</h3>
+        <p>TLS refuses foreign certificates; a name mismatch is refused; every update must carry an
+        Ed25519 signature over its round. Tampered and replayed updates are rejected live.</p>
+      </div>
+      <div class="future-item">
+        <span class="future-n">1 dropout</span>
+        <h3>A limitation, exhibited</h3>
+        <p>Lose one organization under secure aggregation and the masks cannot cancel: the round
+        fails loudly, the model is untouched, and the survivors re-key.</p>
+      </div>
+    </div>""",
+)
+
+# ── 13 ────────────────────────────────────────────────────────────────────────────────────────
+slide(
+    "12 · WHAT REMAINS",
+    "The tension is still open",
+    """<div class="future">
+      <div class="future-item">
+        <span class="future-n">01</span>
+        <h3>Byzantine-robust secure aggregation</h3>
+        <p>Can a server stop poisoning without seeing updates? A per-feature norm bound is the kind
+        of property a zero-knowledge proof could attest.</p>
+      </div>
+      <div class="future-item">
+        <span class="future-n">02</span>
+        <h3>Dropout recovery</h3>
+        <p>The federation now detects a lost client; Shamir-shared mask seeds would let it recover,
+        then separate physical hosts.</p>
+      </div>
+      <div class="future-item">
+        <span class="future-n">03</span>
+        <h3>Adaptive attackers</h3>
+        <p>Every defense was measured against an attacker that does not know it. The honest next
+        test is one that does.</p>
+      </div>
+    </div>""",
+)
+
+# ── 14 ────────────────────────────────────────────────────────────────────────────────────────
+slide(
+    "13 · CONCLUSION",
     "Federated learning relocates the security problem.<br>It does not remove it.",
     """<ul class="closing">
       <li>The data stops moving. <strong>The updates move</strong> — and they are both an attack
       surface and a leakage channel.</li>
       <li>Plain averaging has a breakdown point of zero. Three attackers took detection from
-      92.9% to <strong>5.0%</strong>.</li>
+      94% to <strong>7%</strong>, averaged over five seeds.</li>
       <li>A defense validated against one attack is <strong>not</strong> validated against the
       threat model.</li>
       <li>Optimising for privacy silently weakens robustness, unless the conflict is confronted.</li>
+      <li>Since the mid-term: every claim re-tested over five seeds, the privacy <strong>formally
+      accounted</strong>, and the federation run as <strong>separate processes over mutual
+      TLS</strong>.</li>
     </ul>
     <p class="live closing-live">Live demo · <span class="mono">sad.shivang.me</span></p>""",
     cls="closing-slide",

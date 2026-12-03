@@ -199,9 +199,11 @@ it still discards half the organizations' data.
 single individual's data was included, so an observer cannot confidently tell if a given record
 was used. ε measures how much "almost": smaller ε means stronger privacy.
 
-**Q: What exactly do you implement?** Update-level DP: each client clips its update to L2-norm C,
-which bounds its influence, then adds Gaussian noise with standard deviation σ·C. This is not full
-per-sample DP-SGD, and we don't claim a formal ε bound.
+**Q: What exactly do you implement?** Two mechanisms. The original is update-level DP: each client
+clips its whole update to L2-norm C and adds Gaussian noise σ·C. Its formal ε is enormous — about
+1,759 at σ = 0.2 over 30 rounds — so it is an empirical defense, not a guarantee. Since the
+mid-term we also have per-sample DP-SGD: every record's gradient is clipped and noised, and a
+Rényi-DP accountant gives a real record-level ε (1, 3 or 8; see Part C).
 
 **Q: What are C and σ?** C is the clipping norm: too small destroys useful signal, too large adds
 little privacy. σ is the noise multiplier: higher σ means more privacy and lower accuracy. We plot
@@ -210,3 +212,95 @@ accuracy against σ to show the trade-off.
 **Q: What do your tests check?** Masked updates sum exactly to the unmasked sum; clipped updates
 never exceed norm C; client partitions cover the dataset exactly once; robust aggregators ignore a
 planted outlier.
+
+
+---
+
+## Part C — End-term questions (since the mid-term)
+
+Everyone should be able to give the one-line version of each item. The owner gives the full answer.
+
+**Q (everyone): What did you do since the mid-term?** Four things, all from the mid-term's own
+future-scope promises or its weaknesses: we re-ran every experiment over five seeds; we measured
+five more defenses against the backdoor; we computed the formal privacy guarantee and added a
+mechanism that earns a real one; and we ran the federation as separate processes over mutual TLS.
+
+### Shivang Tanwar (M1) — lead on all four
+
+**Q: Did you find a better backdoor defense than Multi-Krum?** No, and we say so. We measured five —
+norm clipping, FLAME, FoolsGold, our centered collusion filter, and our feature clipping — and on
+every seed each lets more of the backdoor through than Multi-Krum. Multi-Krum is 4.8% ± 5.5%.
+
+**Q: Then what is the contribution?** Three things. Why the famous defenses fail here, traced, not
+guessed. That the mid-term's single-seed target was the worst case. And feature clipping, which
+beats FedAvg on every seed at zero accuracy cost and stops a lone attacker: 60.5% down to 8.7%.
+
+**Q: How does feature clipping work, and why does it only slow three attackers?** A trigger is a
+narrow input pattern, so the attacker's update is huge on the first-layer weights of a few
+features — 0.55 against 0.01–0.05 on `service=dns` — while its total norm looks normal. We clip
+each feature's weights to the median across organizations. That bounds each attacker's
+*magnitude*, but three attackers push the same features in the *same direction* and still add up,
+while honest organizations push in varied directions and cancel.
+
+**Q: Is the multi-host federation real?** Eleven separate OS processes — a coordinator and ten
+organizations, each holding only its own data — over TLS 1.3 with client certificates and Ed25519
+signatures checked on every update. It produces a model bit-identical to the simulation, so every
+result in the report holds on the wire. Honest limit: it ran on one machine over loopback; the
+separate-host mode exists but was not exercised across machines.
+
+**Q: What happens when an organization drops out?** Under FedAvg the round completes with the other
+nine. Under secure aggregation the masks cannot cancel, the sum is noise (norm about 1.6 million),
+so the coordinator discards the round, leaves the model unchanged and the survivors re-key.
+Recovering instead would need Shamir-shared mask seeds — still future work.
+
+### Aaryan Masson (M2) — multi-seed evaluation
+
+**Q: Why re-run over seeds?** The seed decides the partition, so which organizations are
+compromised, plus the initialisation and the training order. On one seed, a 1-point difference
+between two defenses might just be a different partition.
+
+**Q: What changed?** The conclusions held — FedAvg still breaks with one attacker, trimmed mean still
+fails at four (5.5% ± 1.5%). But seed 42 was the worst case for the backdoor: median's 57.8% is
+37.6% ± 18.8% on average, Multi-Krum's 11.8% is 4.8% ± 5.5%. Seed 42 was also a lucky seed for clean
+accuracy: 79.0% against 75.5% ± 3.4%.
+
+**Q: What is a paired comparison and the sign test?** Both defenses ran on the same seed, so only
+the defense differs. We count the seeds where one is strictly better. Winning all five has
+probability 1/32 ≈ 0.031 if neither were really better.
+
+### Akashita (M3) — dashboard and report
+
+**Q: What changed in the dashboard?** Three new aggregators — feature clipping, FLAME and FoolsGold —
+with presets. Their colours were checked by a palette validator for colour-blind separation in both
+light and dark mode. The two failed baselines stay out of the dropdown so a preset can never send
+something the API rejects.
+
+**Q: Where are the end-term results in the report?** §7, with a "what changed since the mid-term"
+table right after the abstract.
+
+### Abhishek Shukla (M4) — the attacker's view
+
+**Q: Why does FoolsGold fail against your backdoor?** It looks for clients that resemble each other.
+But every organization's raw update shares the "learn the task" direction, so early on everyone
+looks alike — honest pairs at cosine 0.64, colluders at 0.67. It even zeroed an honest organization
+in round 1. And its pardoning step kept one of our three attackers at full weight.
+
+**Q: How would you, as the attacker, beat feature clipping?** Spread the trigger over more features
+so no single row stands out, or use one attacker per trigger feature. We did not evaluate an
+adaptive attacker; it is listed as the honest next test.
+
+### Abhishek Mishra (M5) — defenses and privacy
+
+**Q: What is ε for your original DP?** About 500 to 25,000 depending on σ, over 30 rounds at
+δ = 10⁻⁵. That constrains nothing. It protects a whole organization's dataset, not a record.
+
+**Q: What does DP-SGD give instead?** Each record's gradient is clipped and noised, with Poisson
+sampling, and the accountant composes the privacy loss over every step. ε = 1 at 70.1% accuracy
+against 77.5% without DP; detection is unchanged. Most of the cost is the clipping itself.
+
+**Q: How do you know the accountant is right?** It matches Google's `dp_accounting` library to a
+relative error of about 10⁻¹³, and reproduces Abadi et al.'s published value (1.2586 vs 1.26).
+
+**Q: Why does FLAME fail?** It keeps the largest cluster of similar updates. With non-IID data the
+honest updates are all different from each other, so they never form a majority cluster — the three
+colluders, being similar, become the cluster instead.

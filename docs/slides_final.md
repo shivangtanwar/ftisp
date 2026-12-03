@@ -36,6 +36,8 @@ sentence: **federated learning moves the security problem, it does not remove it
 | 19 | **The privacy–robustness tension** | M1 | 1:30 |
 | 20 | Live demo | M1 (M3 on UI) | 3:00 |
 | 21 | Limitations | M1 | 1:00 |
+| 21a | **Since the mid-term: rigour and the backdoor** | M1 · M2 · M5 | 1:30 |
+| 21b | **Since the mid-term: privacy and the network** | M1 · M5 | 1:30 |
 | 22 | Conclusion | M1 | 0:40 |
 | 23 | References · Q&A | M1 | — |
 
@@ -231,6 +233,14 @@ protocol-deviating; no majority collusion.
 - Gradient inversion is demonstrated at single-record scale, not from a full federated update.
 - Krum's clean accuracy is lower; Multi-Krum recovers most but not all of it.
 - No rate limiting or per-user identity on the deployed dashboard.
+
+**21a. Since the mid-term: rigour and the backdoor.** Every experiment over five seeds (Figure 10);
+five further backdoor defenses, none better than Multi-Krum (4.8% ± 5.5%), and why each fails;
+feature clipping stops a lone attacker at zero cost (Figure 11). Report §7.1–7.2.
+
+**21b. Since the mid-term: privacy and the network.** The old DP's ε ≈ 500–25,000; DP-SGD at
+ε = 1/3/8; the networked federation is bit-identical to the simulation, and tampering, replay and
+dropout are exercised across processes. Report §7.3–7.4.
 
 **22. Conclusion.** Return to the spine: federated learning relocates the security problem rather
 than removing it. The data stops moving, but the updates move — and they are both an attack surface

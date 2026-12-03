@@ -435,7 +435,18 @@ Abhishek Mishra — robust aggregation, differential privacy, tests.
 
 ---
 
-## 13. Where to read more
+## 13. Since the mid-term
+
+| What | Result | Read |
+|---|---|---|
+| Every experiment over 5 seeds | Conclusions hold; seed 42 was the backdoor's worst case (Multi-Krum 11.8% → 4.8% ± 5.5%) | `results/seeds.md`, report §7.1 |
+| Five more backdoor defenses | None beats Multi-Krum; FLAME and FoolsGold fail for traced reasons; feature clipping stops a lone attacker (60.5% → 8.7%) at no accuracy cost | report §7.2 |
+| Formal DP accounting | The old DP had ε ≈ 500–25,000; DP-SGD reaches ε = 1 at 70.1% accuracy | `docs/dp_accounting.md`, report §7.3 |
+| Networked federation | 11 processes, mutual TLS, Ed25519 enforced; bit-identical to the simulation | `docs/multihost.md`, report §7.4 |
+
+Viva answers for all of this: `docs/member_briefings.md`, Part C.
+
+## 14. Where to read more
 
 | Want to know… | Read |
 |---|---|

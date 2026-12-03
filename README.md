@@ -53,7 +53,7 @@ aggregation, an Ed25519 identity layer, the live dashboard, report and decks.
 ## Layout
 
 ```
-src/ftisp/     core library (data, models, fl, attacks, eval, api)
+src/ftisp/     core library (data, models, fl, attacks, eval, api, net)
 scripts/       runnable entry points (simulation, dashboard)
 configs/       experiment configuration (YAML)
 docs/          synopsis, timeline, responsibility matrix, threat model, slides
@@ -82,6 +82,8 @@ python scripts/run_seeds.py                               # every experiment ove
 python scripts/summarize_seeds.py                         # mean ± std tables and figures -> results/seeds.md
 python scripts/build_deck.py                              # full documentation deck -> docs/deck.html
 python scripts/build_presentation.py                      # the 10-slide deck you present -> docs/presentation.html
+python scripts/run_dp_accounting.py                       # formal ε + DP-SGD -> results/dp_accounting.md
+python scripts/run_multihost.py --local 10 --compare      # networked federation over mutual TLS
 python scripts/run_dashboard.py                           # live dashboard on :8000
 pytest -q                                                 # unit tests
 ```
