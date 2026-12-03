@@ -28,6 +28,9 @@ class Quarantine:
     def active(self) -> list[int]:
         return [cid for cid in range(len(self.streaks)) if cid not in self.kicked_in]
 
+    def kick(self, cid: int, round_no: int) -> None:
+        self.kicked_in[cid] = round_no
+
     def observe(self, round_no: int, cids: Sequence[int], flagged: Sequence[bool]) -> list[int]:
         """Record this round's verdicts for the clients that took part; return those kicked out.
 

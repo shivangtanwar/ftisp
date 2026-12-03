@@ -63,13 +63,18 @@ def generate_keys(cid: int) -> ClientKeys:
 def mask_update(
     cid: int,
     keys: ClientKeys,
-    peer_publics: list[bytes],
+    peer_publics: list[bytes] | dict[int, bytes],
     round_no: int,
     update: np.ndarray,
 ) -> np.ndarray:
-    """Encode one client's update and mask it. Returns unsigned 32-bit values."""
+    """Encode one client's update and mask it. Returns unsigned 32-bit values.
+
+    `peer_publics` lists every client's public key by id, or maps just the ids of the clients
+    this one is aggregated with (a secure group) to their keys.
+    """
     values = encode(update)
-    for peer, peer_public in enumerate(peer_publics):
+    peers = peer_publics.items() if isinstance(peer_publics, dict) else enumerate(peer_publics)
+    for peer, peer_public in peers:
         if peer == cid:
             continue
         mask = _mask(_shared_key(keys.private, peer_public, round_no), len(update))

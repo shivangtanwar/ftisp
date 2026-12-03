@@ -24,7 +24,7 @@ log = logging.getLogger("ftisp.api")
 
 class RunRequest(BaseModel):
     aggregator: Literal["fedavg", "median", "trimmed_mean", "krum", "multi_krum"] = "fedavg"
-    privacy: Literal["none", "dp", "secure"] = "none"
+    privacy: Literal["none", "dp", "secure", "secure_pairs"] = "none"
     dp_sigma: float = Field(0.2, ge=0, le=2)
     partition: Literal["iid", "dirichlet"] = "dirichlet"
     alpha: float = Field(0.5, ge=0.05, le=100)
@@ -47,6 +47,13 @@ class RunRequest(BaseModel):
             # Fine in principle, but the demo's point is that robust aggregation only partly
             # stops a backdoor; secure aggregation would hide it entirely. Keep the modes apart.
             pass
+        if self.privacy == "secure_pairs" and self.aggregator != "fedavg":
+            raise ValueError("secure pairs pick out cheaters themselves, so they run with FedAvg")
+        if self.privacy == "secure_pairs" and (self.collusion_filter or self.quarantine_after > 0):
+            raise ValueError(
+                "with secure pairs the server sees no individual update, so the collusion check "
+                "and auto-kick cannot run; secure pairs do their own kicking"
+            )
         if self.privacy == "secure" and self.aggregator != "fedavg":
             raise ValueError(
                 "secure aggregation hides individual updates, so it only works with FedAvg"
@@ -63,7 +70,8 @@ class RunRequest(BaseModel):
 
     def to_config(self, data_dir: str):
         values = self.model_dump(exclude={"pace", "privacy", "dp_sigma"})
-        values["secure_agg"] = self.privacy == "secure"
+        values["secure_agg"] = self.privacy in ("secure", "secure_pairs")
+        values["secure_group_size"] = 2 if self.privacy == "secure_pairs" else 0
         values["clip_norm"] = 0.5
         values["dp_sigma"] = self.dp_sigma if self.privacy == "dp" else 0.0
         return make_config(
@@ -111,10 +119,19 @@ async def index() -> FileResponse:
 @app.get("/api/presets")
 async def presets() -> dict:
     fields = set(RunRequest.model_fields) - {"pace"}
-    return {
-        name: {k: v for k, v in load_scenario(name).to_dict().items() if k in fields}
-        for name in list_scenarios()
-    }
+    out = {}
+    for name in list_scenarios():
+        cfg = load_scenario(name)
+        preset = {k: v for k, v in cfg.to_dict().items() if k in fields}
+        # The dashboard's Privacy menu stands for three config fields.
+        preset["privacy"] = (
+            "secure_pairs" if cfg.secure_agg and cfg.secure_group_size
+            else "secure" if cfg.secure_agg
+            else "dp" if cfg.dp_sigma > 0
+            else "none"
+        )
+        out[name] = preset
+    return out
 
 
 @app.websocket("/ws/run")

@@ -13,7 +13,11 @@ const PRESET_LABELS = {
   poison_fedavg_kick: "Poisoning vs FedAvg + auto-kick",
   backdoor_fedavg: "Backdoor vs FedAvg",
   backdoor_fedavg_defended: "Backdoor vs FedAvg + collusion check + auto-kick",
+  poison_secure: "Poisoning vs secure aggregation",
+  poison_secure_pairs: "Poisoning vs secure pairs",
 };
+// Both secure modes hide every individual update from the server.
+const isSecure = (privacy) => privacy === "secure" || privacy === "secure_pairs";
 const METRICS = [
   ["detection_rate", "c-detected"],
   ["false_alarm_rate", "c-false"],
@@ -27,10 +31,15 @@ const css = (name) => getComputedStyle(root).getPropertyValue(name).trim();
 const pct = (v) => `${(v * 100).toFixed(1)}%`;
 const org = (cid) => `Org ${cid + 1}`;
 // One line per aggregator and defense combination; defended runs are dashed.
-const DEFENSES = ["", "kick", "check", "check+kick"];
-const DEFENSE_LABELS = { kick: "auto-kick", check: "collusion check", "check+kick": "collusion check + auto-kick" };
-const DEFENSE_DASH = { "": [], kick: [6, 4], check: [2, 3], "check+kick": [10, 3, 2, 3] };
-const defense = (p) => [p.collusion_filter ? "check" : "", p.quarantine_after > 0 ? "kick" : ""].filter(Boolean).join("+");
+const DEFENSES = ["", "kick", "check", "check+kick", "pairs"];
+const DEFENSE_LABELS = {
+  kick: "auto-kick", check: "collusion check", "check+kick": "collusion check + auto-kick", pairs: "secure pairs",
+};
+const DEFENSE_DASH = { "": [], kick: [6, 4], check: [2, 3], "check+kick": [10, 3, 2, 3], pairs: [6, 4] };
+const defense = (p) =>
+  p.privacy === "secure_pairs"
+    ? "pairs"
+    : [p.collusion_filter ? "check" : "", p.quarantine_after > 0 ? "kick" : ""].filter(Boolean).join("+");
 const runKey = (p) => (defense(p) ? `${p.aggregator}|${defense(p)}` : p.aggregator);
 const RUN_KEYS = AGGREGATORS.flatMap((agg) => DEFENSES.map((d) => (d ? `${agg}|${d}` : agg)));
 
@@ -148,15 +157,16 @@ function params() {
     n_malicious: attack === "none" ? 0 : Number(get("n_malicious")),
     boost: attack === "none" ? 1 : Number(get("boost")),
     attack_start_round: Number(get("attack_start_round")),
-    quarantine_after: get("privacy") === "secure" ? 0 : Number(get("quarantine_after")),
-    collusion_filter: get("privacy") !== "secure" && get("collusion_filter") === "true",
+    quarantine_after: isSecure(get("privacy")) ? 0 : Number(get("quarantine_after")),
+    collusion_filter: !isSecure(get("privacy")) && get("collusion_filter") === "true",
   };
 }
 
 function signature(p) {
   // Aggregator and auto-kick are what a comparison varies; everything else must match.
   const { aggregator, quarantine_after, collusion_filter, ...rest } = p;
-  rest.privacy = p.privacy;
+  // Secure pairs are compared against plain secure aggregation, on the same chart.
+  rest.privacy = p.privacy === "secure_pairs" ? "secure" : p.privacy;
   if (rest.attack === "none") delete rest.attack_start_round;
   return JSON.stringify(rest);
 }
@@ -168,6 +178,8 @@ function describe(p) {
       ? "DP noise on every honest update"
       : p.privacy === "secure"
         ? "secure aggregation (server sees only the sum)"
+        : p.privacy === "secure_pairs"
+        ? "secure pairs (server sees only averages of random pairs)"
         : "no privacy mechanism";
   const who = `${p.n_malicious} organization${p.n_malicious === 1 ? "" : "s"}`;
   const when = `from round ${p.attack_start_round}`;
@@ -206,11 +218,16 @@ function cell(text, className) {
 function buildOrgTable(info) {
   const body = $("orgs").querySelector("tbody");
   body.replaceChildren();
-  const secure = current.params.privacy === "secure";
+  const secure = isSecure(current.params.privacy);
   $("privacy-note").hidden = !secure;
-  if (secure) {
+  if (current.params.privacy === "secure") {
     $("privacy-note").textContent =
       "Secure aggregation is on: the server receives only the masked sum, so it cannot inspect or flag any individual update.";
+  } else if (secure) {
+    $("privacy-note").textContent =
+      "Secure pairs: every round the organizations are shuffled into random pairs, and the server receives only each pair's masked average. " +
+      "A pair holding a cheater looks odd; a cheater is in an odd pair every round, an honest organization only when unlucky. " +
+      "Suspicion is the average oddness of an organization's recent pairs, and the clear outlier is kicked out (at most 3).";
   }
   const malicious = new Set(info.malicious);
   info.client_class_counts.forEach((counts, cid) => {
@@ -233,7 +250,7 @@ function buildOrgTable(info) {
       cell(total.toLocaleString(), "num"),
       cell(`${info.classes[top]} ${Math.round((100 * counts[top]) / total)}%`),
       barCell,
-      cell(secure ? "masked" : "–", secure ? "" : "num"),
+      cell(current.params.privacy === "secure" ? "masked" : "–", current.params.privacy === "secure" ? "" : "num"),
       cell(secure ? "masked" : "–"),
       cell(malicious.has(cid) ? "Attacker" : "honest", malicious.has(cid) ? "truth-attacker" : ""),
     );
@@ -241,8 +258,27 @@ function buildOrgTable(info) {
   });
 }
 
+function updatePairTable(record) {
+  const rows = $("orgs").querySelectorAll("tbody tr");
+  record.clients.forEach((c, i) => {
+    const cells = rows[i].children;
+    const kicked = c.kicked_in !== null && c.kicked_in !== undefined;
+    rows[i].classList.toggle("kicked", kicked);
+    cells[4].textContent = c.suspicion === null ? "–" : `suspicion ${c.suspicion.toFixed(1)}`;
+    if (kicked) {
+      cells[5].textContent = `⛔ Kicked out (round ${c.kicked_in})`;
+      cells[5].className = "verdict-kicked";
+    } else if (c.group) {
+      const partners = c.group.filter((g) => g !== c.cid).map(org).join(" + ");
+      cells[5].textContent = c.group_odd ? `⚠ Odd pair with ${partners}` : `pair with ${partners}`;
+      cells[5].className = c.group_odd ? "verdict-flagged" : "";
+    }
+  });
+}
+
 function updateOrgTable(record) {
   if (current.params.privacy === "secure") return;
+  if (current.params.privacy === "secure_pairs") return updatePairTable(record);
   const rows = $("orgs").querySelectorAll("tbody tr");
   const maxNorm = Math.max(...record.clients.map((c) => c.update_norm ?? 0));
   record.clients.forEach((c, i) => {
@@ -275,8 +311,18 @@ function updateOrgTable(record) {
   });
 }
 
+function oddPairs(record) {
+  const seen = new Set();
+  for (const c of record.clients) if (c.group_odd) seen.add(c.group.map(org).join(" + "));
+  return [...seen];
+}
+
 function addRoundRow(record) {
-  const flagged = record.clients.filter((c) => c.flagged).map((c) => org(c.cid));
+  // Under secure aggregation the server never sees who is an outlier; show what it does see.
+  const privacy = current.params.privacy;
+  const flagged =
+    privacy === "secure" ? ["masked"] : privacy === "secure_pairs" ? oddPairs(record).map((p) => `(${p})`)
+    : record.clients.filter((c) => c.flagged).map((c) => org(c.cid));
   const tr = document.createElement("tr");
   tr.append(
     cell(String(record.round), "num"),
@@ -305,7 +351,7 @@ function onRound(record) {
   updateOrgTable(record);
   addRoundRow(record);
   const kicked = record.clients.filter((c) => c.kicked_in !== null && c.kicked_in !== undefined);
-  $("tile-kicked").hidden = current.params.quarantine_after === 0;
+  $("tile-kicked").hidden = current.params.quarantine_after === 0 && current.params.privacy !== "secure_pairs";
   $("t-kicked").textContent = kicked.length ? kicked.map((c) => c.cid + 1).join(", ") : "none";
   $("t-kicked").title = kicked.length ? `Organizations ${kicked.map((c) => c.cid + 1).join(", ")}` : "";
   const flagged = record.clients.filter((c) => c.flagged).map((c) => org(c.cid));
@@ -313,8 +359,17 @@ function onRound(record) {
   if (record.newly_kicked.length) {
     setStatus(
       "critical",
-      `Kicked out ${record.newly_kicked.map(org).join(", ")} after ${current.params.quarantine_after} flagged rounds in a row`,
+      `Kicked out ${record.newly_kicked.map(org).join(", ")} ` +
+        (current.params.privacy === "secure_pairs"
+          ? "for being in odd pairs round after round"
+          : `after ${current.params.quarantine_after} flagged rounds in a row`),
     );
+  } else if (current.params.privacy === "secure_pairs") {
+    const odd = oddPairs(record);
+    if (odd.length) setStatus("critical", `Odd ${odd.length === 1 ? "pair" : "pairs"}: ${odd.join(", ")}, left out`);
+    else setStatus("good", "All pairs look normal");
+  } else if (current.params.privacy === "secure") {
+    setStatus(null, "Server sees only the masked total: nothing to inspect");
   } else if (twins.length) {
     setStatus("critical", `Left out ${twins.join(", ")}: updates suspiciously similar to each other`);
   } else if (flagged.length) setStatus("critical", `Server flagged ${flagged.join(", ")} as anomalous`);
@@ -370,7 +425,7 @@ function start() {
 
   $("scenario").textContent = describe(p);
   for (const id of ["t-round", "t-detected", "t-false", "t-acc", "t-backdoor", "t-kicked"]) $(id).textContent = "–";
-  $("tile-kicked").hidden = p.quarantine_after === 0;
+  $("tile-kicked").hidden = p.quarantine_after === 0 && p.privacy !== "secure_pairs";
   $("tile-backdoor").hidden = p.attack !== "backdoor";
   $("rounds").querySelector("tbody").replaceChildren();
   $("intel").hidden = true;
@@ -431,7 +486,7 @@ function syncAttackFields() {
   const off = form.elements.namedItem("attack").value === "none";
   for (const name of ["n_malicious", "boost", "attack_start_round"]) form.elements.namedItem(name).disabled = off;
   // Secure aggregation hides every individual update, so there is nothing to flag or kick.
-  const secure = form.elements.namedItem("privacy").value === "secure";
+  const secure = isSecure(form.elements.namedItem("privacy").value);
   form.elements.namedItem("quarantine_after").disabled = secure;
   form.elements.namedItem("collusion_filter").disabled = secure;
 }

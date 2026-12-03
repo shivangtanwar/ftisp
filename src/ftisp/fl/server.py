@@ -14,6 +14,7 @@ from ftisp.fl.client import Client, TrainSettings
 from ftisp.fl.dp import privatize
 from ftisp.fl.quarantine import Quarantine
 from ftisp.fl.secure_agg import aggregate_masked, generate_keys, mask_update
+from ftisp.fl.secure_groups import GroupDetective, make_groups
 from ftisp.models.mlp import MLP
 
 RoundCallback = Callable[[dict], None]
@@ -85,6 +86,10 @@ def run_federation(
             "secure aggregation hides individual updates from the server, so it cannot compare "
             "them for collusion"
         )
+    if cfg.secure_group_size and not cfg.secure_agg:
+        raise ValueError("secure groups are a form of secure aggregation: turn secure_agg on")
+    if cfg.secure_group_size == 1:
+        raise ValueError("a secure group of 1 would show the server that organization's update")
     if cfg.secure_agg and cfg.quarantine_after > 0:
         raise ValueError(
             "secure aggregation hides individual updates from the server, so it cannot flag "
@@ -95,6 +100,11 @@ def run_federation(
     model = MLP([data.n_features, *cfg.hidden, data.n_classes])
     theta = model.init(_rng(cfg, 1))
     quarantine = Quarantine(len(clients), cfg.quarantine_after, cfg.quarantine_warmup)
+    detective = (
+        GroupDetective(len(clients), cfg.quarantine_warmup, max_kicks=cfg.krum_f)
+        if cfg.secure_group_size else None
+    )
+    group_rng = _rng(cfg, 700)
     settings = TrainSettings(cfg.local_epochs, cfg.lr, cfg.batch_size)
     client_rngs = [_rng(cfg, 100 + c.cid) for c in clients]
     weights = np.array([c.n_samples for c in clients], dtype=np.float64)
@@ -161,7 +171,34 @@ def run_federation(
         aggregate = make_aggregator(cfg.aggregator, cfg.trim_beta, krum_f)
 
         secure_error = None
-        if cfg.secure_agg:
+        groups, group_of, group_odd, group_left_out = None, {}, None, None
+        if detective:
+            # Each group's members mask only among themselves: the server learns group averages.
+            groups = make_groups(active, cfg.secure_group_size, group_rng)
+            position = {cid: k for k, cid in enumerate(active)}
+            group_means, group_weights = [], []
+            for g, members in enumerate(groups):
+                weight = weights[members].sum()
+                peers = {cid: publics[cid] for cid in members}
+                masked = [
+                    mask_update(cid, keys[cid], peers, r, updates[position[cid]] * weights[cid] / weight)
+                    for cid in members
+                ]
+                group_means.append(aggregate_masked(masked))
+                group_weights.append(weight)
+                for cid in members:
+                    group_of[cid] = g
+            group_means, group_weights = np.stack(group_means), np.array(group_weights)
+            exact = np.stack([
+                (weights[m][:, None] * updates[[position[c] for c in m]]).sum(axis=0) / weights[m].sum()
+                for m in groups
+            ])
+            secure_error = float(np.abs(group_means - exact).max())
+            group_odd, group_left_out = detective.judge(group_means)
+            keep = ~group_left_out if (~group_left_out).any() else np.ones(len(groups), dtype=bool)
+            gw = group_weights[keep]
+            aggregate_delta = (gw[:, None] * group_means[keep]).sum(axis=0) / gw.sum()
+        elif cfg.secure_agg:
             # Quarantine is refused with secure aggregation, so every client is active here.
             masked = [
                 mask_update(c.cid, keys[i], publics, r, updates[i] * share[i])
@@ -178,6 +215,11 @@ def run_federation(
         dist, flagged = outlier_scores(updates)
         suspicious = flagged | twins if cfg.collusion_filter else flagged
         newly_kicked = quarantine.observe(r, active, suspicious.tolist())
+        if detective:
+            culprit = detective.observe(r, groups, group_odd)
+            if culprit is not None:
+                quarantine.kick(culprit, r)
+                newly_kicked = [culprit]
         position = {cid: k for k, cid in enumerate(active)}
         client_records = []
         for i, c in enumerate(clients):
@@ -195,6 +237,11 @@ def run_federation(
                         int(active[closest[k]]) if k is not None and twins[k] else None
                     ),
                     "left_out": k is not None and not use[k],
+                    "group": (
+                        sorted(groups[group_of[i]]) if detective and i in group_of else None
+                    ),
+                    "group_odd": bool(group_left_out[group_of[i]]) if detective and i in group_of else None,
+                    "suspicion": detective.suspicion(i) if detective else None,
                     "flag_streak": quarantine.streaks[i],
                     "kicked_in": quarantine.kicked_in.get(i),
                 }

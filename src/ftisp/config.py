@@ -47,6 +47,9 @@ class Config:
     # Leave out updates that are suspiciously similar to another organization's (colluders).
     # Its flags also count toward auto-kick.
     collusion_filter: bool = False
+    # With secure_agg: secure-aggregate random groups of this size instead of everyone at once,
+    # so the server can spot and kick cheaters from group averages alone (0 = off).
+    secure_group_size: int = 0
 
     def to_dict(self) -> dict:
         d = asdict(self)
