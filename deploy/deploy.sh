@@ -64,6 +64,27 @@ fetch_data() {
   remote "sudo -u ftisp $VENV_DIR/bin/python $APP_DIR/scripts/fetch_data.py --dest $DATA_DIR"
 }
 
+ensure_secrets() {
+  # Sign-in secrets live outside the checkout, root-only. Create the file and a session key once;
+  # never overwrite them, so a redeploy neither signs everyone out nor resets the password.
+  echo "==> ensuring sign-in secrets"
+  remote "install -d -m 700 /etc/ftisp
+          test -f /etc/ftisp/ftisp.env || install -m 600 /dev/null /etc/ftisp/ftisp.env
+          grep -q '^FTISP_AUTH_USER=' /etc/ftisp/ftisp.env || echo 'FTISP_AUTH_USER=ftisp' >> /etc/ftisp/ftisp.env
+          grep -q '^FTISP_SECRET_KEY=' /etc/ftisp/ftisp.env || echo \"FTISP_SECRET_KEY=\$(openssl rand -hex 32)\" >> /etc/ftisp/ftisp.env
+          grep -q '^FTISP_AUTH_HASH=' /etc/ftisp/ftisp.env || echo '    WARNING: no password set; the console refuses every sign-in until FTISP_AUTH_HASH is added (docs/deployment.md)'"
+}
+
+drop_basic_auth() {
+  # The live nginx site predates the app's own sign-in. Only remove its Basic auth once the new
+  # app — which guards every route itself — is confirmed running, so the site is never open.
+  remote "if grep -q 'auth_basic' $SITE 2>/dev/null; then
+            curl -fsS -o /dev/null -w '%{http_code}' http://127.0.0.1:8100/ | grep -q 303 || {
+              echo '    app is not guarding / (expected a 303 to /login); keeping nginx Basic auth'; exit 0; }
+            sed -i '/auth_basic/d' $SITE && nginx -t -q && systemctl reload nginx && echo '==> removed nginx Basic auth'
+          fi"
+}
+
 install_service() {
   echo "==> installing systemd unit"
   scp -q "deploy/$SERVICE.service" "$HOST:/etc/systemd/system/$SERVICE.service"
@@ -110,11 +131,13 @@ main() {
   sync_code
   install_python
   fetch_data
+  ensure_secrets
   install_service
+  drop_basic_auth
   if [ "$nginx" = 1 ]; then install_nginx; setup_tls; fi
 
   echo "==> deployed"
-  remote "systemctl is-active $SERVICE; curl -fsS -o /dev/null -w '    local http %{http_code}\n' http://127.0.0.1:8100/ || true"
+  remote "systemctl is-active $SERVICE; curl -fsS -o /dev/null -w '    local http %{http_code}\n' http://127.0.0.1:8100/healthz || true"
   echo "    https://$DOMAIN"
 }
 

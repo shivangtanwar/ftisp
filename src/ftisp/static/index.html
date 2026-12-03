@@ -3,118 +3,208 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>FTISP · Federated Threat Intelligence Sharing</title>
+  <meta name="robots" content="noindex">
+  <title>FTISP · Federation console</title>
   <link rel="icon" href="data:,">
+  <link rel="preload" href="/static/vendor/fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-<div class="viz-root">
-  <header class="page-header">
-    <div>
-      <h1>Federated Threat Intelligence Sharing Platform</h1>
-      <p class="subtitle">Organizations jointly train an intrusion detector on UNSW-NB15 without sharing raw traffic. Poison the federation, then defend it.</p>
-    </div>
-  </header>
+<header class="topbar">
+  <div class="brand"><strong>FTISP</strong><span>Federation console · attack it, then defend it</span></div>
+  <div class="topbar-end">
+    <span class="pill" id="pill" role="status"><span class="pill-dot" aria-hidden="true"></span><span id="pill-text">Ready</span></span>
+    <span class="who" id="who"></span>
+    <form method="post" action="/logout" id="signout" hidden><button class="btn btn-quiet" type="submit">Sign out</button></form>
+  </div>
+</header>
 
-  <form id="controls" class="controls" autocomplete="off">
-    <label>Preset
-      <select id="preset"><option value="">Custom</option></select>
-    </label>
-    <label>Aggregator
-      <select name="aggregator">
-        <option value="fedavg">FedAvg</option>
-        <option value="median">Median</option>
-        <option value="trimmed_mean">Trimmed mean</option>
-        <option value="krum">Krum</option>
-        <option value="multi_krum">Multi-Krum</option>
-        <option value="feature_clip">Feature clipping</option>
-        <option value="flame">FLAME</option>
-        <option value="foolsgold">FoolsGold</option>
-      </select>
-    </label>
-    <label>Data
-      <select name="partition">
-        <option value="dirichlet">Non-IID (α 0.5)</option>
-        <option value="iid">IID</option>
-      </select>
-    </label>
-    <label>Privacy
-      <select name="privacy">
-        <option value="none">None</option>
-        <option value="dp">DP noise</option>
-        <option value="secure">Secure aggregation</option>
-      </select>
-    </label>
-    <label>Organizations
-      <input name="n_clients" type="number" min="4" max="30" value="10">
-    </label>
-    <label>Attack
-      <select name="attack">
-        <option value="none">None</option>
-        <option value="label_flip">Label-flip poisoning</option>
-        <option value="backdoor">Backdoor (trigger)</option>
-      </select>
-    </label>
-    <label>Attackers
-      <input name="n_malicious" type="number" min="0" max="14" value="3">
-    </label>
-    <label>Boost
-      <select name="boost">
-        <option value="1">1× (stealthy)</option>
-        <option value="10">10× (scaled)</option>
-      </select>
-    </label>
-    <label>Attack from round
-      <input name="attack_start_round" type="number" min="1" max="100" value="10">
-    </label>
-    <label>Rounds
-      <input name="rounds" type="number" min="1" max="100" value="30">
-    </label>
-    <div class="buttons">
-      <button type="submit" id="run">Run</button>
-      <button type="button" id="stop" disabled>Stop</button>
-      <button type="button" id="clear" class="ghost">Clear comparison</button>
+<div class="console">
+  <!-- ── Scenario: what the adversary does, and how the server defends ── -->
+  <form class="rail" id="controls" autocomplete="off" aria-label="Scenario">
+    <div class="rail-body">
+      <section class="rail-section" aria-labelledby="h-presets">
+        <header><h2 id="h-presets">Scenario</h2><span class="side" id="preset-state">Custom</span></header>
+        <div class="presets" id="presets"><p class="eyebrow">Loading…</p></div>
+      </section>
+
+      <section class="rail-section adversary" aria-labelledby="h-adv">
+        <header><h2 id="h-adv">Adversary</h2><span class="side">Compromised organizations</span></header>
+        <div class="control">
+          <div class="label" id="l-attack">Attack</div>
+          <div class="segmented" role="radiogroup" aria-labelledby="l-attack">
+            <label><input type="radio" name="attack" value="none"><span>None</span></label>
+            <label><input type="radio" name="attack" value="label_flip" checked><span>Label-flip</span></label>
+            <label><input type="radio" name="attack" value="backdoor"><span>Backdoor</span></label>
+          </div>
+        </div>
+        <fieldset id="attack-details">
+          <div class="pair control">
+            <div>
+              <div class="label"><label for="n_malicious">Attackers</label></div>
+              <div class="stepper" data-stepper>
+                <button type="button" data-step="-1" aria-label="One fewer attacker">−</button>
+                <input id="n_malicious" name="n_malicious" type="number" min="0" max="14" value="3" inputmode="numeric">
+                <button type="button" data-step="1" aria-label="One more attacker">+</button>
+              </div>
+            </div>
+            <div>
+              <div class="label"><label for="attack_start_round">From round</label></div>
+              <div class="stepper" data-stepper>
+                <button type="button" data-step="-1" aria-label="Start one round earlier">−</button>
+                <input id="attack_start_round" name="attack_start_round" type="number" min="1" max="100" value="10" inputmode="numeric">
+                <button type="button" data-step="1" aria-label="Start one round later">+</button>
+              </div>
+            </div>
+          </div>
+          <p class="field-error" id="malicious-error" hidden></p>
+          <div class="control">
+            <div class="label" id="l-boost">Update size <span class="help">how loud the attack is</span></div>
+            <div class="segmented" role="radiogroup" aria-labelledby="l-boost">
+              <label><input type="radio" name="boost" value="1"><span>Normal (1×)</span></label>
+              <label><input type="radio" name="boost" value="10" checked><span>Boosted (10×)</span></label>
+            </div>
+          </div>
+        </fieldset>
+      </section>
+
+      <section class="rail-section defense" aria-labelledby="h-def">
+        <header><h2 id="h-def">Defense</h2><span class="side">What the server does</span></header>
+        <div class="control">
+          <div class="label" id="l-agg">Aggregation rule</div>
+          <div class="aggs" role="radiogroup" aria-labelledby="l-agg" id="aggs"></div>
+        </div>
+        <div class="control">
+          <div class="label" id="l-privacy">Privacy</div>
+          <div class="segmented" role="radiogroup" aria-labelledby="l-privacy">
+            <label><input type="radio" name="privacy" value="none" checked><span>None</span></label>
+            <label><input type="radio" name="privacy" value="dp"><span>DP noise</span></label>
+            <label><input type="radio" name="privacy" value="secure"><span>Secure agg.</span></label>
+          </div>
+          <p class="lock-note" id="lock-note" hidden>Secure aggregation shows the server only the sum
+          of all updates, so it can't compare them — only FedAvg can run. That conflict is the
+          project's central finding.</p>
+        </div>
+      </section>
+
+      <section class="rail-section" aria-labelledby="h-fed">
+        <header><h2 id="h-fed">Federation</h2></header>
+        <div class="pair control">
+          <div>
+            <div class="label"><label for="n_clients">Organizations</label></div>
+            <div class="stepper" data-stepper>
+              <button type="button" data-step="-1" aria-label="One fewer organization">−</button>
+              <input id="n_clients" name="n_clients" type="number" min="4" max="30" value="10" inputmode="numeric">
+              <button type="button" data-step="1" aria-label="One more organization">+</button>
+            </div>
+          </div>
+          <div>
+            <div class="label"><label for="rounds">Rounds</label></div>
+            <div class="stepper" data-stepper>
+              <button type="button" data-step="-1" aria-label="One fewer round">−</button>
+              <input id="rounds" name="rounds" type="number" min="1" max="100" value="30" inputmode="numeric">
+              <button type="button" data-step="1" aria-label="One more round">+</button>
+            </div>
+          </div>
+        </div>
+        <div class="control">
+          <div class="label" id="l-data">Data across organizations</div>
+          <div class="segmented" role="radiogroup" aria-labelledby="l-data">
+            <label><input type="radio" name="partition" value="dirichlet" checked><span>Uneven (non-IID)</span></label>
+            <label><input type="radio" name="partition" value="iid"><span>Even (IID)</span></label>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div class="rail-foot">
+      <button class="btn btn-primary" type="submit" id="run">Run scenario</button>
+      <button class="btn" type="button" id="stop" disabled>Stop</button>
     </div>
   </form>
 
-  <p id="scenario" class="scenario"></p>
+  <main class="workspace">
+    <p class="scenario-line" id="scenario">Pick a scenario and run it. Each round, every
+    organization trains on its own traffic and sends the server only a model update.</p>
 
-  <section class="tiles" aria-live="polite">
-    <div class="tile"><span class="tile-label">Round</span><span class="tile-value" id="t-round">–</span></div>
-    <div class="tile"><span class="tile-label">Attacks detected</span><span class="tile-value" id="t-detected">–</span></div>
-    <div class="tile"><span class="tile-label">False alarms</span><span class="tile-value" id="t-false">–</span></div>
-    <div class="tile"><span class="tile-label">Accuracy (10 classes)</span><span class="tile-value" id="t-acc">–</span></div>
-    <div class="tile" id="tile-backdoor" hidden><span class="tile-label">Backdoored flows called Normal</span><span class="tile-value" id="t-backdoor">–</span></div>
-    <div class="tile tile-status" id="status"><span class="status-icon" aria-hidden="true">•</span><span id="status-text">Idle</span></div>
-  </section>
+    <!-- ── Hero: the server's view of the federation ── -->
+    <section class="card hero" aria-labelledby="h-map">
+      <div class="map-wrap">
+        <div class="card-head"><h2 id="h-map">The server's view</h2></div>
+        <svg class="map idle" id="map" viewBox="0 0 600 600" role="img" aria-labelledby="map-desc">
+          <desc id="map-desc">Organizations around the aggregation server. Distance from the centre is how far each organization's update is from the consensus; organizations beyond the dashed ring are flagged.</desc>
+        </svg>
+        <div class="map-legend">
+          <span class="key"><span class="key-node"></span>Organization (size = traffic)</span>
+          <span class="key"><span class="key-flag"></span>Flagged by the server</span>
+          <span class="key"><span class="key-ring"></span>Flag threshold</span>
+          <span class="key"><span class="key-truth"></span>Actual attacker</span>
+          <label class="toggle"><input type="checkbox" id="reveal" checked> Show actual attackers</label>
+        </div>
+        <p class="map-explain">Distance from the centre is how far an organization's update sits from
+        the consensus. The server flags anything past the dashed ring — it never learns who the
+        attackers really are.</p>
+      </div>
 
-  <section class="charts">
-    <figure class="card"><figcaption>Attacks detected</figcaption><div class="chart-box"><canvas id="c-detected"></canvas></div></figure>
-    <figure class="card"><figcaption>False alarms on normal traffic</figcaption><div class="chart-box"><canvas id="c-false"></canvas></div></figure>
-    <figure class="card"><figcaption>Overall accuracy</figcaption><div class="chart-box"><canvas id="c-acc"></canvas></div></figure>
-  </section>
+      <div class="readout" aria-live="polite">
+        <div>
+          <p class="eyebrow">Round</p>
+          <div class="round-count"><span class="now" id="r-now">0</span><span class="of" id="r-of">/ 30</span></div>
+          <div class="progress" aria-hidden="true"><span id="r-bar"></span></div>
+        </div>
+        <dl class="metrics">
+          <div class="metric lead"><dt>Attacks detected</dt><dd id="m-detected">–</dd>
+            <p class="sub">Share of malicious flows the shared model catches</p></div>
+          <div class="metric" id="metric-backdoor" hidden><dt>Backdoor success</dt><dd id="m-backdoor">–</dd>
+            <p class="sub">Trigger-carrying attacks waved through as Normal</p></div>
+          <div class="metric"><dt>False alarms</dt><dd id="m-false">–</dd></div>
+          <div class="metric"><dt>Accuracy (10 classes)</dt><dd id="m-acc">–</dd></div>
+        </dl>
+        <div class="verdict" id="verdict"><span class="verdict-icon" aria-hidden="true">·</span>
+          <span id="verdict-text">No run yet.</span></div>
+      </div>
+    </section>
 
-  <section class="card">
-    <h2>Organizations</h2>
-    <p class="note">The server sees only each organization's model update, never its traffic. It flags updates far from the consensus. Ground truth is shown for the demo; the server doesn't know it.</p>
-    <p class="note" id="privacy-note" hidden></p>
-    <div class="table-wrap">
-      <table id="orgs">
-        <thead><tr><th>Org</th><th class="num">Flows</th><th>Mostly sees</th><th>Update size</th><th class="num">Distance from consensus</th><th>Server verdict</th><th>Ground truth</th></tr></thead>
-        <tbody></tbody>
-      </table>
-    </div>
-  </section>
+    <!-- ── Comparison charts ── -->
+    <section class="card" aria-labelledby="h-charts">
+      <div class="card-head"><h2 id="h-charts">Round by round</h2>
+        <p>Run the same scenario with another defense to overlay it.</p></div>
+      <div class="compare-bar" id="compare-bar" hidden>
+        <span>Comparing</span><span class="chips" id="compare-chips"></span>
+        <button class="btn btn-quiet" type="button" id="clear">Clear comparison</button>
+      </div>
+      <div class="charts">
+        <figure class="chart"><h3>Attacks detected</h3><div class="chart-box"><canvas id="c-detected" aria-label="Attacks detected per round"></canvas></div></figure>
+        <figure class="chart" id="chart-backdoor" hidden><h3>Backdoor success</h3><div class="chart-box"><canvas id="c-backdoor" aria-label="Backdoor success per round"></canvas></div></figure>
+        <figure class="chart"><h3>False alarms</h3><div class="chart-box"><canvas id="c-false" aria-label="False alarms per round"></canvas></div></figure>
+        <figure class="chart"><h3>Accuracy</h3><div class="chart-box"><canvas id="c-acc" aria-label="Accuracy per round"></canvas></div></figure>
+      </div>
+    </section>
 
-  <details class="card">
-    <summary>Round-by-round table</summary>
-    <div class="table-wrap">
-      <table id="rounds">
-        <thead><tr><th class="num">Round</th><th class="num">Attacks detected</th><th class="num">False alarms</th><th class="num">Accuracy</th><th>Flagged orgs</th></tr></thead>
-        <tbody></tbody>
-      </table>
-    </div>
-  </details>
+    <!-- ── Per-organization detail ── -->
+    <section class="card" aria-labelledby="h-orgs">
+      <div class="card-head"><h2 id="h-orgs">Organizations</h2>
+        <p id="orgs-note">The server sees each organization's update, never its traffic.</p></div>
+      <div class="table-wrap">
+        <table id="orgs">
+          <thead><tr><th>Org</th><th class="num">Flows</th><th>Mostly sees</th><th>Update size</th>
+            <th class="num">From consensus</th><th>Server verdict</th><th>Actually</th></tr></thead>
+          <tbody><tr><td colspan="7" class="muted">Organizations appear when a run starts.</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <details class="card">
+      <summary>Round log</summary>
+      <div class="table-wrap">
+        <table id="round-log">
+          <thead><tr><th class="num">Round</th><th class="num">Detected</th><th class="num">False alarms</th>
+            <th class="num">Accuracy</th><th class="num">Backdoor</th><th>Flagged</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </details>
+  </main>
 </div>
 <script src="/static/vendor/chart.umd.min.js"></script>
 <script src="/static/app.js"></script>

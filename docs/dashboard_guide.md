@@ -22,44 +22,32 @@ conflict.*
 
 # 2. The controls on the dashboard
 
-## 2.1 Preset
+The page has two halves. On the left, the **scenario**: what the adversary does, how the server
+defends, and the shape of the federation. On the right, what happened: **the server's view**, a
+live readout, the round-by-round charts, and the per-organization table.
 
-Pre-filled scenarios. Pick one and press Run.
+You sign in first, at a sign-in page (not a browser popup). Sessions last 12 hours; **Sign out** is
+in the top-right corner.
 
-Thirteen presets, in three groups.
+## 2.1 Scenario
 
-**No attack (the reference runs):**
+One-click starting points. A scenario sets up the **attack and the federation**, and leaves the
+**defense** to you, so the same scenario can be run under each aggregator and the lines overlaid.
 
-| Preset | What it sets up |
+| Scenario | What it sets up |
 |---|---|
-| No attack · IID data | Clean baseline; all organizations see statistically similar traffic |
-| No attack · non-IID data | Clean baseline; each organization sees different attacks (the realistic case) |
+| No attack | Clean baseline, uneven (non-IID) data: the realistic case |
+| No attack, even data | Clean baseline, every organization sees similar traffic |
+| Loud poisoning | Three organizations flip their labels to Normal from round 10, updates boosted 10× |
+| Quiet poisoning | The same attack without the boost, so the updates are normal-sized |
+| Backdoor | Three organizations teach the model a trigger (TCP + DNS + FIN) from round 10 |
 
-**Poisoning (label-flip, 10× boost, three attackers from round 10):**
-
-| Preset | What it sets up |
-|---|---|
-| Poisoning vs FedAvg | The collapse demo — plain averaging under attack |
-| Poisoning vs Median | Same attack, defended by median |
-| Poisoning vs Trimmed mean | Same attack, defended by trimmed mean |
-| Poisoning vs Krum | Same attack, defended by Krum |
-| Poisoning vs Multi-Krum | Same attack, defended by Multi-Krum |
-| Stealthy poisoning vs FedAvg | Attack without the 10× boost — harder to spot by update size |
-
-**Backdoor (trigger = TCP + DNS + FIN, three attackers from round 10):**
-
-| Preset | What it sets up |
-|---|---|
-| Backdoor vs FedAvg | The quiet attack — accuracy looks normal while attacks pass through |
-| Backdoor vs Median | Same backdoor, defended by median |
-| Backdoor vs Trimmed mean | Same backdoor, defended by trimmed mean |
-| Backdoor vs Krum | Same backdoor, defended by Krum |
-| Backdoor vs Multi-Krum | Same backdoor, defended by Multi-Krum |
-
-**Suggested demo sequence:** run *No attack · non-IID* first (healthy, ~93% detection), then
-*Poisoning vs FedAvg* (collapses to ~5% at round 10), then switch the aggregator to Krum and Run
-again so the defended lines draw on top. If time allows, finish with *Backdoor vs FedAvg* — accuracy
-stays normal while the backdoor tile reads ~99%.
+The left column is split the way the subject is: **Adversary** (attack type, number of attackers,
+starting round, update size) and **Defense** (aggregation rule, privacy). Each aggregation rule is
+listed with one line on what it does. Choosing **Secure aggregation** locks the rule to FedAvg and
+says why — the server only sees the sum, so it has nothing to compare. That lock *is* the project's
+central finding, shown in the interface. Invalid settings (for example, half or more of the
+organizations as attackers) are explained under the field and the Run button stays disabled.
 
 ## 2.2 Aggregator — how the server combines ten updates into one model
 
@@ -85,6 +73,21 @@ organization's data and its clean accuracy is lower (69% against 79%).
 
 **Multi-Krum** — the same scoring, but averages the best five instead of picking one. It recovers
 most of the lost accuracy (74.7% clean, and the best under attack at 80.8%).
+
+*Added for the end-term — measured over five seeds in report §7.2:*
+
+**Feature clipping** — clips each organization's contribution *per input feature* to what the
+typical organization sends. A backdoor trigger is a narrow input pattern, so the attacker's update
+is unusually large on just those features. Costs no accuracy; stops a lone backdoor attacker
+(60.5% → 8.7%) but only slows three coordinated ones.
+
+**FLAME** — keeps the largest cluster of similar updates. Fails here: with uneven data, honest
+updates differ from each other, so the attackers end up as "the cluster".
+
+**FoolsGold** — down-weights organizations whose updates resemble each other, on the idea that
+colluders look alike. Fails here too: early on every organization's update points the same way.
+
+**Multi-Krum remains the strongest defense against both attacks.**
 
 ## 2.3 Data — IID versus non-IID
 
@@ -149,31 +152,44 @@ sleeper agent earning its place in the federation first.
 
 How many training rounds to run (1–100). Default is 30.
 
-# 3. What the three charts show
+# 3. The server's view (the map)
 
-**Attacks detected** — of all the real attacks in the test set, what percentage the model caught.
-Higher is better.
+The large diagram is the federation as the server sees it. The square in the middle is the server;
+each dot is an organization, sized by how much traffic it holds.
 
-**False alarms** — of all the normal traffic, what percentage the model wrongly flagged. Lower is
-better. Our clean baseline is about 13%; UNSW-NB15's "Normal" class is itself a mix of many
-protocols, so this is a reasonable operating point rather than a bug.
+**An organization's distance from the centre is how far its update is from the consensus** (the
+coordinate-wise median of all updates), relative to the typical organization. The **dashed ring is
+the server's flag rule** — median plus three scaled deviations — so a dot outside the ring is a dot
+the server flags, drawn in red.
 
-**Accuracy** — overall correctness across all ten classes.
+What to point at during a demo:
 
-A vertical line marks the round where poisoning begins.
+- **Loud poisoning:** the three attackers fly far outside the ring. The server catches them.
+- **Backdoor:** the attackers stay *inside* the ring, among the honest organizations — while the
+  backdoor succeeds. That is why outlier filtering cannot stop a backdoor, in one picture.
+- **Secure aggregation:** the dots stop moving and the links turn dashed. The server can't see any
+  single update, so it has nothing to place.
 
-# 4. The organizations table
+**Show actual attackers** draws a ring around the real attackers. The server never knows this; it
+is there so the audience can check the server's verdict.
 
-One row per organization: how many flows it holds, what it mostly sees, the size of its update, how
-far its update sits from the consensus, whether the server flagged it, and the ground truth
-(Attacker or honest).
+# 4. The readout, the charts and the table
 
-**The server does not know the ground truth.** That last column is for us. The server only sees
-updates that do not fit the pattern. When it flags exactly the three attackers without being told
-which they are, that is the defense working.
+**Readout (right of the map):** the current round, then attacks detected (share of malicious flows
+the model catches — higher is better), backdoor success when a backdoor is running (share of
+trigger-carrying attacks waved through as Normal — lower is better), false alarms and accuracy.
+Under it, one sentence on what the server did this round — including the important case where it
+flagged nothing *while attackers are active*.
 
-In secure aggregation mode these columns read "masked" — because the server genuinely cannot see
-them.
+**Round by round:** one chart per metric. Run the same scenario again with a different aggregation
+rule and its line is drawn on top; the chips above the charts show which rules are being compared.
+The dashed "ATTACK" line marks the round the attack begins. Changing anything other than the
+defense starts a fresh comparison, because the lines would no longer be comparable.
+
+**Organizations:** one row per organization — traffic, what it mostly sees, update size, distance
+from the consensus (as a multiple of the typical organization), the server's verdict, and who was
+actually an attacker. Flagged rows are highlighted. Under secure aggregation these columns read
+"masked", because the server genuinely cannot see them.
 
 # 5. The key results to remember
 
@@ -223,13 +239,15 @@ demonstrate the trade-off rather than pretending we solved it.
 
 # 8. The demo script
 
-1. Run **"No attack · non-IID"** → detection about 93%, a healthy system.
-2. Run **"Poisoning vs FedAvg"** → at round 10 detection collapses to about 5%.
-3. Point at the status tile: *"The server flagged Org 1, 6 and 9 — it does not know they are the
-   attackers."*
-4. Switch the aggregator to **Krum** and Run → the new lines draw on top, detection holds near 88%.
-5. Switch **Privacy** to **Secure aggregation** → the per-organization columns go "masked"; the
-   server can no longer see any individual update, and can no longer defend.
+1. Pick **No attack**, keep **FedAvg**, Run → detection about 93%; every dot sits near the centre.
+2. Pick **Loud poisoning**, keep **FedAvg**, Run → at round 10 three dots fly past the dashed ring
+   and turn red; detection collapses to about 5%. *"The server flagged Orgs 1, 6 and 9 — it does not
+   know they are the attackers."* Turn on **Show actual attackers** to prove it.
+3. Choose **Multi-Krum**, Run → its line draws on top of FedAvg's and detection holds near 90%.
+4. Pick **Backdoor**, choose **FedAvg**, Run → accuracy looks normal, but backdoor success climbs to
+   ~99%, and the attackers stay *inside* the ring. Then **Multi-Krum** → about 5%.
+5. Switch **Privacy** to **Secure agg.** → the rule locks to FedAvg, the map freezes and the table
+   reads "masked": the server can no longer see an update, so it can no longer defend.
 
 # 9. Questions you are likely to be asked
 

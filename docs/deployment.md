@@ -17,18 +17,28 @@ alternative via `FTISP_HOST`; the same scripts work there unchanged.
 
 ## Access
 
-The whole site is behind HTTP Basic auth, because the dashboard lets any visitor start a
-CPU-bound simulation on the host.
+The dashboard has its own sign-in page (it replaced nginx's HTTP Basic popup). Running a scenario
+uses the server's CPU, so the console is not public.
+
+- **Passwords** are stored only as scrypt hashes; a failed attempt takes as long for an unknown
+  username as for a wrong password, so usernames can't be probed.
+- **Sessions** are an HMAC-signed cookie — HttpOnly, Secure, SameSite=Strict — valid for 12 hours.
+- **Throttling:** five failed attempts from one address lock it out for 15 minutes.
+- **Fails closed:** with no password hash configured, nothing behind the sign-in page is reachable.
+
+The secrets live in `/etc/ftisp/ftisp.env` (root-only, read by systemd):
 
 ```
-username: ftisp
-password: (set at provision time — see below to rotate)
+FTISP_AUTH_USER=ftisp
+FTISP_AUTH_HASH=scrypt$...      # never the password itself
+FTISP_SECRET_KEY=...            # signs sessions; changing it signs everyone out
 ```
 
-Rotate it with:
+Change the password:
 
 ```bash
-ssh gr19-remote "htpasswd -bc /etc/nginx/.htpasswd-ftisp ftisp 'NEWPASSWORD'"
+ssh -t gr19-remote '/srv/ftisp/venv/bin/python -m ftisp.api.auth hash'   # prompts; prints a hash
+ssh gr19-remote "sed -i 's|^FTISP_AUTH_HASH=.*|FTISP_AUTH_HASH=<paste hash>|' /etc/ftisp/ftisp.env && systemctl restart ftisp"
 ```
 
 ## Deploying a change
@@ -82,7 +92,8 @@ Certificates renew automatically via a certbot systemd timer. Verify with
 Present and verified:
 
 - TLS (Let's Encrypt, auto-renewing), HTTP redirected to HTTPS.
-- HTTP Basic auth on the entire site.
+- An application sign-in page (scrypt, signed HttpOnly/SameSite=Strict session cookie, throttling).
+- A strict Content-Security-Policy: same-origin scripts, styles, fonts and connections only; no framing.
 - `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`.
 - systemd hardening: `NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`,
   `ProtectKernelTunables`, `RestrictSUIDSGID`, `LockPersonality`, and a 12 GB `MemoryMax`.
@@ -93,8 +104,8 @@ Not done, and worth stating rather than implying otherwise:
 
 - **No rate limiting.** Anyone with the password can start runs back-to-back. Add
   `limit_req` in nginx if the link is shared widely.
-- **Basic auth is not TLS client auth.** The credentials are a shared secret; there is no
-  per-user identity. Fine for a project demo, not for multi-tenant use.
+- **One shared account.** There is a single username and password, not per-user accounts. Fine for
+  a project demo, not for multi-tenant use.
 - **The app-level identity layer is not enforced in the web path.** Ed25519 signing exists in the
   simulation and in tests; the dashboard's WebSocket does not yet require a signed client.
 - **No firewall rules.** `ufw` is inactive on the host; only 22, 80 and 443 are exposed, but that

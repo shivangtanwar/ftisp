@@ -11,6 +11,8 @@ Group=ftisp
 WorkingDirectory=/srv/ftisp/app
 Environment=FTISP_DATA_DIR=/srv/ftisp/data/unsw-nb15
 Environment=PYTHONUNBUFFERED=1
+# Sign-in secrets (password hash, session key). Root-only; systemd reads it before dropping to ftisp.
+EnvironmentFile=/etc/ftisp/ftisp.env
 # One worker: a run is CPU-bound and the app serialises runs itself, so extra workers would only
 # compete for cores. Add --workers if concurrent *viewing* becomes the bottleneck.
 ExecStart=/srv/ftisp/venv/bin/uvicorn ftisp.api.main:app --host 127.0.0.1 --port 8100
